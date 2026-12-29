@@ -1,0 +1,121 @@
+@page "/failed"
+@inherits DocumentListPageBase<FailedRow>
+
+<PageTitle>Failed</PageTitle>
+
+@* Documents where a step failed and a user needs to retry it. Retry runs the failed step again (earlier steps are not
+   rerun) and the error stays visible in the processing history. A stalled document (processing stopped before
+   completion) has no Retry button. *@
+
+<div class="page-head">
+    <h1>Failed</h1>
+    <span class="sub">A step failed and needs a user to retry it</span>
+</div>
+
+<TelerikSplitter Class="page-splitter">
+    <SplitterPanes>
+        <SplitterPane Min="420px" Collapsible="false">
+            <TelerikLoaderContainer Visible="@IsLoading" />
+            <TelerikGrid @ref="GridRef" TItem="FailedRow" OnRead="OnReadAsync" Pageable="true" PageSize="@PageSize"
+                         Sortable="true" SelectionMode="GridSelectionMode.Single"
+                         SelectedItems="@SelectedItems" SelectedItemsChanged="@((IEnumerable<FailedRow> v) => OnSelectedItemsChanged(v))"
+                         Class="list-grid">
+                <GridToolBarTemplate>
+                    <ListToolbar @bind-SearchText="SearchText" OnSearch="ApplySearchAsync" OnRefresh="Reload" />
+                </GridToolBarTemplate>
+                <GridColumns>
+                    <GridColumn Field="@nameof(FailedRow.FileName)" Title="File name" />
+                    <GridColumn Field="@nameof(FailedRow.FailedStepText)" Title="Failed at step" />
+                    <GridColumn Field="@nameof(FailedRow.Error)" Title="Error" Sortable="false">
+                        <Template><span class="err-text" title="@(((FailedRow)context).Error)">@Shorten(((FailedRow)context).Error)</span></Template>
+                    </GridColumn>
+                    <GridColumn Field="@nameof(FailedRow.UploadedAtUTC)" Title="Uploaded" Width="170px">
+                        <Template>@Time.Format(((FailedRow)context).UploadedAtUTC)</Template>
+                    </GridColumn>
+                    <GridColumn Field="@nameof(FailedRow.FailedAtUTC)" Title="Failed at" Width="170px">
+                        <Template>@Time.Format(((FailedRow)context).FailedAtUTC)</Template>
+                    </GridColumn>
+                    <GridColumn Title="" Width="100px" Sortable="false">
+                        <Template>
+                            @{ var row = (FailedRow)context; }
+                            @if (!row.IsStalled)
+                            {
+                                <TelerikButton Icon="SvgIcon.ArrowRotateCw" OnClick="@(() => AskRetry(row))">Retry</TelerikButton>
+                            }
+                        </Template>
+                    </GridColumn>
+                </GridColumns>
+            </TelerikGrid>
+        </SplitterPane>
+        <SplitterPane Size="50%" Min="320px" Collapsible="true" Collapsed="@(Selected == null)">
+            @if (Selected != null)
+            {
+                <DocumentDetailPanel DocumentId="@Selected.DocumentId" FileName="@Selected.FileName" />
+            }
+        </SplitterPane>
+    </SplitterPanes>
+</TelerikSplitter>
+
+<TelerikDialog @bind-Visible="_confirmVisible" Title="Retry document" Width="440px">
+    <DialogContent>
+        @if (_retrying != null)
+        {
+            <p>Retry <strong>@_retrying.FileName</strong>?</p>
+            <p>It failed at the step <em>@_retrying.FailedStepText</em>. That step will run again and the document will go back to <strong>In Progress</strong>. Earlier steps are not rerun.</p>
+        }
+    </DialogContent>
+    <DialogButtons>
+        <TelerikButton ThemeColor="@ThemeConstants.Button.ThemeColor.Primary" OnClick="ConfirmRetry" Enabled="@(!_busy)">Retry</TelerikButton>
+        <TelerikButton OnClick="@(() => _confirmVisible = false)">Cancel</TelerikButton>
+    </DialogButtons>
+</TelerikDialog>
+
+@code {
+    protected override string Screen => "failed";
+    protected override string DocumentIdOf(FailedRow row) => row.DocumentId;
+    protected override string FileNameOf(FailedRow row) => row.FileName;
+
+    private bool _confirmVisible;
+    private bool _busy;
+    private FailedRow? _retrying;
+
+    // The grid shows the first 200 characters; the full text is in the tooltip and in Processing history.
+    private static string Shorten(string? text) => text is { Length: > 200 } ? text[..200] + "..." : text ?? "";
+
+    private void AskRetry(FailedRow row)
+    {
+        _retrying = row;
+        _confirmVisible = true;
+    }
+
+    private async Task ConfirmRetry()
+    {
+        if (_retrying == null) return;
+
+        _busy = true;
+        var row = _retrying;
+        try
+        {
+            await Api.RetryAsync(row.DocumentId);
+            Notifier.Success($"{row.FileName} has been reset and is back In Progress");
+        }
+        catch (DocumentApiException ex) when (ex.IsConflict)
+        {
+            Notifier.Warning("This document was already retried");
+        }
+        catch (DocumentApiException ex)
+        {
+            Notifier.Error(ex.Message);
+            _busy = false;
+            return;
+        }
+
+        _busy = false;
+        _confirmVisible = false;
+        _retrying = null;
+
+        // The row has moved on: drop it from the grid and refresh the badges.
+        Reload();
+        await Counts.RefreshAsync();
+    }
+}

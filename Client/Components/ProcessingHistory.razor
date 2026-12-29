@@ -1,0 +1,126 @@
+@inject LocalTime Time
+@inject IJSRuntime JS
+
+@* The Processing history tab: a read-only progress strip (one step per stage of the flow) above a grid with one row per
+   processing step the document has been through, oldest first. Each row expands to show the full error, the update
+   descriptions and the transaction id and GUID (with a copy button for support). Payload JSON is not shown. *@
+
+@if (History == null)
+{
+    <div class="doc-viewer-message">Loading history...</div>
+}
+else
+{
+    <TelerikStepper Value="@_current" Linear="false">
+        <StepperSteps>
+            @foreach (var step in _steps)
+            {
+                <StepperStep Label="@step.Label" Icon="@step.Icon" Valid="@step.Valid" Disabled="@step.Disabled" />
+            }
+        </StepperSteps>
+    </TelerikStepper>
+
+    <TelerikGrid Data="@History.Entries" Pageable="false" Sortable="false" Class="history-grid">
+        <GridColumns>
+            <GridColumn Field="@nameof(HistoryEntry.StepText)" Title="Step" />
+            <GridColumn Title="Status" Width="130px">
+                <Template>
+                    @{ var entry = (HistoryEntry)context; }
+                    <TelerikChip Text="@StatusText(entry.Status)" ThemeColor="@StatusColor(entry.Status)" />
+                </Template>
+            </GridColumn>
+            <GridColumn Title="Submitted" Width="170px">
+                <Template>@Time.Format(((HistoryEntry)context).SubmittedAtUTC)</Template>
+            </GridColumn>
+            <GridColumn Title="Processed / failed" Width="170px">
+                <Template>@Time.Format(((HistoryEntry)context).ProcessedOrFailedAtUTC)</Template>
+            </GridColumn>
+            <GridColumn Title="Attempts" Width="90px">
+                <Template>
+                    @{ var attempts = ((HistoryEntry)context).Attempts; }
+                    @if (attempts > 0) { <span>@attempts</span> }
+                </Template>
+            </GridColumn>
+        </GridColumns>
+        <DetailTemplate>
+            @{ var entry = (HistoryEntry)context; }
+            <div class="detail-box">
+                @if (!string.IsNullOrWhiteSpace(entry.LastError))
+                {
+                    <div class="err-text"><strong>Last error:</strong> @entry.LastError</div>
+                }
+                @if (entry.Updates?.Count > 0)
+                {
+                    <ul class="history-updates">
+                        @foreach (var update in entry.Updates)
+                        {
+                            <li>@update.Description <span class="muted">(@update.StatusText)</span></li>
+                        }
+                    </ul>
+                }
+                <div class="muted">
+                    Transaction @entry.TransactionId · <code>@entry.TransactionGUID</code>
+                    <TelerikButton Icon="SvgIcon.Copy" FillMode="@ThemeConstants.Button.FillMode.Flat" ButtonType="ButtonType.Button"
+                                   OnClick="@(() => Copy(entry.TransactionGUID))" Title="Copy the transaction GUID" />
+                </div>
+            </div>
+        </DetailTemplate>
+    </TelerikGrid>
+}
+
+@code {
+    [Parameter] public DocumentHistory? History { get; set; }
+
+    // What each step of the progress strip shows.
+    private record StripStep(string Label, object? Icon, bool? Valid, bool Disabled);
+
+    private List<StripStep> _steps = new();
+    private int _current;
+
+    protected override void OnParametersSet()
+    {
+        _steps = new();
+        _current = 0;
+        if (History?.FlowSteps == null) return;
+
+        for (var i = 0; i < History.FlowSteps.Count; i++)
+        {
+            var step = History.FlowSteps[i];
+
+            // Done steps show a tick, a failed or abandoned step an error icon; later steps are greyed out.
+            object? icon = step.Status switch
+            {
+                FlowStepStatus.Done => SvgIcon.Check,
+                FlowStepStatus.Failed => SvgIcon.ExclamationCircle,
+                FlowStepStatus.Abandoned => SvgIcon.XCircle,
+                _ => null
+            };
+            bool? valid = step.Status is FlowStepStatus.Failed or FlowStepStatus.Abandoned ? false : null;
+
+            _steps.Add(new StripStep(step.Title, icon, valid, step.Status == FlowStepStatus.NotReached));
+
+            // Highlight the current step (or the failed/abandoned one).
+            if (step.Status is FlowStepStatus.Current or FlowStepStatus.Failed or FlowStepStatus.Abandoned)
+                _current = i;
+        }
+    }
+
+    private static string StatusText(HistoryEntryStatus status) => status switch
+    {
+        HistoryEntryStatus.InProgress => "In Progress",
+        HistoryEntryStatus.Failed => "Failed",
+        HistoryEntryStatus.Complete => "Complete",
+        HistoryEntryStatus.Abandoned => "Abandoned",
+        _ => status.ToString()
+    };
+
+    private static string StatusColor(HistoryEntryStatus status) => status switch
+    {
+        HistoryEntryStatus.Failed => ThemeConstants.Chip.ThemeColor.Error,
+        HistoryEntryStatus.Complete => ThemeConstants.Chip.ThemeColor.Success,
+        HistoryEntryStatus.Abandoned => ThemeConstants.Chip.ThemeColor.Warning,
+        _ => ThemeConstants.Chip.ThemeColor.Info
+    };
+
+    private async Task Copy(string text) => await JS.InvokeVoidAsync("navigator.clipboard.writeText", text);
+}

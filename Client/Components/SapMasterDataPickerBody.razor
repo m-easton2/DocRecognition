@@ -1,0 +1,147 @@
+@inject SapApiClient Sap
+
+<div class="picker-body">
+    @if (Kind == SapMasterDataPicker.PickerKind.Item && !string.IsNullOrWhiteSpace(Reference))
+    {
+        <div class="detail-box">PDF item: <strong>@Reference</strong></div>
+    }
+
+    <TelerikTextBox Value="@_search" ValueChanged="@OnSearchChanged" DebounceDelay="300" Placeholder="Search" ShowClearButton="true" Width="100%" />
+
+    @if (_error != null)
+    {
+        <div class="err-text">@_error</div>
+    }
+
+    <div class="picker-grid">
+        @if (Kind == SapMasterDataPicker.PickerKind.Customer)
+        {
+            <TelerikGrid @ref="_customerGrid" TItem="BusinessPartnerRef" OnRead="ReadCustomersAsync" Pageable="true" PageSize="25"
+                         SelectionMode="GridSelectionMode.Single" SelectedItems="@_selectedCustomers"
+                         SelectedItemsChanged="@((IEnumerable<BusinessPartnerRef> v) => _selectedCustomers = v)"
+                         OnRowDoubleClick="@(async (GridRowClickEventArgs e) => await ChooseCustomerAsync((BusinessPartnerRef)e.Item))"
+                         Height="100%">
+                <GridColumns>
+                    <GridColumn Field="@nameof(BusinessPartnerRef.CardCode)" Title="Code" Width="100px" />
+                    <GridColumn Field="@nameof(BusinessPartnerRef.CardName)" Title="Name" />
+                    <GridColumn Field="@nameof(BusinessPartnerRef.Currency)" Title="Currency" Width="90px" />
+                    <GridColumn Field="@nameof(BusinessPartnerRef.ShipToCount)" Title="Ship-to addresses" Width="140px" />
+                </GridColumns>
+            </TelerikGrid>
+        }
+        else
+        {
+            <TelerikGrid @ref="_itemGrid" TItem="ItemRef" OnRead="ReadItemsAsync" Pageable="true" PageSize="25"
+                         SelectionMode="GridSelectionMode.Single" SelectedItems="@_selectedItems"
+                         SelectedItemsChanged="@((IEnumerable<ItemRef> v) => _selectedItems = v)"
+                         OnRowDoubleClick="@(async (GridRowClickEventArgs e) => await ChooseItemAsync((ItemRef)e.Item))"
+                         Height="100%">
+                <GridColumns>
+                    <GridColumn Field="@nameof(ItemRef.ItemCode)" Title="Code" Width="140px" />
+                    <GridColumn Field="@nameof(ItemRef.ItemName)" Title="Description" />
+                    <GridColumn Field="@nameof(ItemRef.UoMText)" Title="UoMs" Width="160px" Sortable="false" />
+                </GridColumns>
+            </TelerikGrid>
+        }
+    </div>
+
+    <div class="picker-actions">
+        <TelerikButton OnClick="@(() => OnCancel.InvokeAsync())">Cancel</TelerikButton>
+        <TelerikButton ThemeColor="@ThemeConstants.Button.ThemeColor.Primary" Enabled="@(Selection != null)" OnClick="SelectAsync">Select</TelerikButton>
+    </div>
+</div>
+
+@code {
+    [Parameter] public SapMasterDataPicker.PickerKind Kind { get; set; }
+    [Parameter] public string? InitialSearch { get; set; }
+    [Parameter] public string? Reference { get; set; }
+    [Parameter] public EventCallback<BusinessPartnerRef> OnCustomerSelected { get; set; }
+    [Parameter] public EventCallback<ItemRef> OnItemSelected { get; set; }
+    [Parameter] public EventCallback OnCancel { get; set; }
+
+    private string _search = "";
+    private string? _error;
+
+    private TelerikGrid<BusinessPartnerRef>? _customerGrid;
+    private TelerikGrid<ItemRef>? _itemGrid;
+    private IEnumerable<BusinessPartnerRef> _selectedCustomers = Array.Empty<BusinessPartnerRef>();
+    private IEnumerable<ItemRef> _selectedItems = Array.Empty<ItemRef>();
+
+    private object? Selection => Kind == SapMasterDataPicker.PickerKind.Customer
+        ? _selectedCustomers.FirstOrDefault()
+        : _selectedItems.FirstOrDefault();
+
+    protected override void OnInitialized() => _search = InitialSearch ?? "";
+
+    private async Task OnSearchChanged(string value)
+    {
+        _search = value ?? "";
+
+        if (_search.Trim().Length == 1)
+            return;
+
+        if (Kind == SapMasterDataPicker.PickerKind.Customer && _customerGrid != null)
+        {
+            var state = _customerGrid.GetState();
+            state.Page = 1;
+            await _customerGrid.SetStateAsync(state);
+        }
+        else if (Kind == SapMasterDataPicker.PickerKind.Item && _itemGrid != null)
+        {
+            var state = _itemGrid.GetState();
+            state.Page = 1;
+            await _itemGrid.SetStateAsync(state);
+        }
+    }
+
+    private async Task ReadCustomersAsync(GridReadEventArgs args)
+    {
+        try
+        {
+            _error = null;
+            var page = await Sap.SearchCustomersAsync(_search, args.Request.Skip, args.Request.PageSize);
+            args.Data = page.Items;
+            args.Total = page.Total;
+        }
+        catch (DocumentApiException ex)
+        {
+            _error = ex.IsSapUnavailable ? "SAP cannot be reached right now" : ex.Message;
+            args.Data = new List<BusinessPartnerRef>();
+            args.Total = 0;
+        }
+    }
+
+    private async Task ReadItemsAsync(GridReadEventArgs args)
+    {
+        try
+        {
+            _error = null;
+            var page = await Sap.SearchItemsAsync(_search, args.Request.Skip, args.Request.PageSize);
+            args.Data = page.Items;
+            args.Total = page.Total;
+        }
+        catch (DocumentApiException ex)
+        {
+            _error = ex.IsSapUnavailable ? "SAP cannot be reached right now" : ex.Message;
+            args.Data = new List<ItemRef>();
+            args.Total = 0;
+        }
+    }
+
+    private async Task SelectAsync()
+    {
+        if (Selection is BusinessPartnerRef customer) await ChooseCustomerAsync(customer);
+        else if (Selection is ItemRef item) await ChooseItemAsync(item);
+    }
+
+    private Task ChooseCustomerAsync(BusinessPartnerRef customer) => OnCustomerSelected.InvokeAsync(customer);
+
+    private Task ChooseItemAsync(ItemRef item) => OnItemSelected.InvokeAsync(item);
+}
+
+<style>
+    .picker-body { display: flex; flex-direction: column; gap: 12px; height: 100%; padding: 4px 8px 0; }
+    .picker-body .detail-box { padding: 8px 12px; background: #F6F1EA; border: 1px solid #E6DFD5; border-radius: 6px; font-size: 13px; }
+    .picker-grid { flex: 1; min-height: 0; }
+    .picker-actions { display: flex; justify-content: flex-end; gap: 8px; padding-top: 12px; border-top: 1px solid #E6DFD5; }
+</style>

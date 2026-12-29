@@ -1,0 +1,32 @@
+{
+  "Items": [
+    {
+      "DocumentId": "3f6e2a1c-8b4d-4e2f-9a71-1c2d3e4f5a31",
+      "FileName": "PO-10436.pdf",
+      "SapDocNum": 51882,
+      "IsDraft": false,
+      "CustomerCode": "C20000",
+      "UploadedAtUTC": "2026-11-10T07:30:12Z",
+      "CompletedAtUTC": "2026-11-10T07:54:30Z"
+    },
+    {
+      "DocumentId": "3f6e2a1c-8b4d-4e2f-9a71-1c2d3e4f5a32",
+      "FileName": "Fenwick-PO-3309.pdf",
+      "SapDocNum": 51881,
+      "IsDraft": true,
+      "CustomerCode": "C41200",
+      "UploadedAtUTC": "2026-11-10T06:28:44Z",
+      "CompletedAtUTC": "2026-11-10T07:52:08Z"
+    },
+    {
+      "DocumentId": "3f6e2a1c-8b4d-4e2f-9a71-1c2d3e4f5a33",
+      "FileName": "Northwind PO 10431.pdf",
+      "SapDocNum": null,
+      "IsDraft": false,
+      "CustomerCode": "C20000",
+      "UploadedAtUTC": "2026-11-09T17:12:09Z",
+      "CompletedAtUTC": "2026-11-09T17:36:27Z"
+    }
+  ],
+  "Total": 3
+}

@@ -1,0 +1,41 @@
+@* The SAP picker dialog (SapMasterDataPicker): used to choose a customer or an item. A search box, a server-paged grid
+   (customers: code, name, currency, number of ship-to addresses; items: code, description, UoMs) and Cancel / Select.
+   Double-clicking a row selects it. The item picker also shows the PDF's item code and description at the top as a
+   reference. It has no price column: the SAP price depends on the customer, UoM and quantity, and is shown on the line
+   once an item is chosen.
+
+   The body is its own component so that its search box, grid and selection redraw themselves. *@
+
+<TelerikDialog Visible="@Visible" VisibleChanged="@VisibleChanged" Title="@Title" Width="900px" Height="640px">
+    <DialogContent>
+        @if (Visible)
+        {
+            <SapMasterDataPickerBody Kind="@Kind" InitialSearch="@InitialSearch" Reference="@Reference"
+                                     OnCustomerSelected="OnCustomerSelected" OnItemSelected="OnItemSelected" OnCancel="Close" />
+        }
+    </DialogContent>
+</TelerikDialog>
+
+@code {
+    public enum PickerKind { Customer, Item }
+
+    [Parameter] public bool Visible { get; set; }
+    [Parameter] public EventCallback<bool> VisibleChanged { get; set; }
+    [Parameter] public PickerKind Kind { get; set; }
+
+    /// <summary>The text typed in the box when the search button was clicked.</summary>
+    [Parameter] public string? InitialSearch { get; set; }
+
+    /// <summary>Items only: the PDF's item code and description, shown for reference.</summary>
+    [Parameter] public string? Reference { get; set; }
+
+    /// <summary>For the item picker: which line it is for, shown in the title.</summary>
+    [Parameter] public int? LineNumber { get; set; }
+
+    [Parameter] public EventCallback<BusinessPartnerRef> OnCustomerSelected { get; set; }
+    [Parameter] public EventCallback<ItemRef> OnItemSelected { get; set; }
+
+    private string Title => Kind == PickerKind.Customer ? "Select customer" : $"Select item for line {LineNumber}";
+
+    private async Task Close() => await VisibleChanged.InvokeAsync(false);
+}

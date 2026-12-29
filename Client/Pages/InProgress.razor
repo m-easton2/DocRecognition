@@ -1,0 +1,59 @@
+@page "/in-progress"
+@inherits DocumentListPageBase<InProgressRow>
+
+<PageTitle>In Progress</PageTitle>
+
+@* Documents WebSync is still working on. A document waiting on Textract, or retrying automatically, still counts as In
+   Progress (the Attempts column shows when it is retrying). Nothing can be edited on this screen. *@
+
+<div class="page-head">
+    <h1>In Progress</h1>
+    <span class="sub">Documents WebSync is still working on</span>
+</div>
+
+<TelerikSplitter Class="page-splitter">
+    <SplitterPanes>
+        <SplitterPane Min="420px" Collapsible="false">
+            <TelerikLoaderContainer Visible="@IsLoading" />
+            <TelerikGrid @ref="GridRef" TItem="InProgressRow" OnRead="OnReadAsync" Pageable="true" PageSize="@PageSize"
+                         Sortable="true" SelectionMode="GridSelectionMode.Single"
+                         SelectedItems="@SelectedItems" SelectedItemsChanged="@((IEnumerable<InProgressRow> v) => OnSelectedItemsChanged(v))"
+                         Class="list-grid">
+                <GridToolBarTemplate>
+                    <ListToolbar @bind-SearchText="SearchText" OnSearch="ApplySearchAsync" OnRefresh="Reload" />
+                </GridToolBarTemplate>
+                <GridColumns>
+                    <GridColumn Field="@nameof(InProgressRow.FileName)" Title="File name" />
+                    <GridColumn Field="@nameof(InProgressRow.StatusText)" Title="Status" />
+                    <GridColumn Field="@nameof(InProgressRow.UploadedAtUTC)" Title="Uploaded" Width="170px">
+                        <Template>@Time.Format(((InProgressRow)context).UploadedAtUTC)</Template>
+                    </GridColumn>
+                    <GridColumn Field="@nameof(InProgressRow.StepSubmittedAtUTC)" Title="Step submitted" Width="170px">
+                        <Template>@Time.Format(((InProgressRow)context).StepSubmittedAtUTC)</Template>
+                    </GridColumn>
+                    <GridColumn Field="@nameof(InProgressRow.Attempts)" Title="Attempts" Width="100px">
+                        <Template>
+                            @{ var attempts = ((InProgressRow)context).Attempts; }
+                            @if (attempts > 0)
+                            {
+                                <span title="Retrying"><TelerikSvgIcon Icon="SvgIcon.ArrowRotateCw" /> @attempts</span>
+                            }
+                        </Template>
+                    </GridColumn>
+                </GridColumns>
+            </TelerikGrid>
+        </SplitterPane>
+        <SplitterPane Size="55%" Min="320px" Collapsible="true" Collapsed="@(Selected == null)">
+            @if (Selected != null)
+            {
+                <DocumentDetailPanel DocumentId="@Selected.DocumentId" FileName="@Selected.FileName" />
+            }
+        </SplitterPane>
+    </SplitterPanes>
+</TelerikSplitter>
+
+@code {
+    protected override string Screen => "in-progress";
+    protected override string DocumentIdOf(InProgressRow row) => row.DocumentId;
+    protected override string FileNameOf(InProgressRow row) => row.FileName;
+}

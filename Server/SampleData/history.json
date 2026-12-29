@@ -1,0 +1,78 @@
+{
+  "DocumentId": "3f6e2a1c-8b4d-4e2f-9a71-1c2d3e4f5a01",
+  "FileName": "Northwind PO 10440.pdf",
+  "FlowSteps": [
+    { "Title": "Uploaded", "Status": "Done" },
+    { "Title": "Recognising", "Status": "Done" },
+    { "Title": "Matching", "Status": "Done" },
+    { "Title": "Validation", "Status": "Current" },
+    { "Title": "Sales order", "Status": "NotReached" }
+  ],
+  "Entries": [
+    {
+      "TransactionId": 184201,
+      "TransactionGUID": "9b1c4e7a-2f3d-4a8b-b6c5-0d1e2f3a4b01",
+      "StepText": "File uploaded",
+      "Status": "Complete",
+      "SubmittedAtUTC": "2026-11-10T07:41:09Z",
+      "ProcessedOrFailedAtUTC": "2026-11-10T07:41:31Z",
+      "Attempts": 0,
+      "LastError": null,
+      "Updates": [
+        { "Description": "Northwind PO 10440.pdf", "StatusText": "Complete" }
+      ]
+    },
+    {
+      "TransactionId": 184202,
+      "TransactionGUID": "9b1c4e7a-2f3d-4a8b-b6c5-0d1e2f3a4b02",
+      "StepText": "Sending to document recognition",
+      "Status": "Complete",
+      "SubmittedAtUTC": "2026-11-10T07:41:31Z",
+      "ProcessedOrFailedAtUTC": "2026-11-10T07:42:05Z",
+      "Attempts": 0,
+      "LastError": null,
+      "Updates": [
+        { "Description": "Recognition job started", "StatusText": "Complete" }
+      ]
+    },
+    {
+      "TransactionId": 184215,
+      "TransactionGUID": "9b1c4e7a-2f3d-4a8b-b6c5-0d1e2f3a4b03",
+      "StepText": "Awaiting recognition results",
+      "Status": "Complete",
+      "SubmittedAtUTC": "2026-11-10T07:42:05Z",
+      "ProcessedOrFailedAtUTC": "2026-11-10T07:51:12Z",
+      "Attempts": 1,
+      "LastError": "Recognition job still in progress; will check again.",
+      "Updates": [
+        { "Description": "Recognition results", "StatusText": "Complete" }
+      ]
+    },
+    {
+      "TransactionId": 184238,
+      "TransactionGUID": "9b1c4e7a-2f3d-4a8b-b6c5-0d1e2f3a4b04",
+      "StepText": "Matching against SAP data",
+      "Status": "Complete",
+      "SubmittedAtUTC": "2026-11-10T07:51:12Z",
+      "ProcessedOrFailedAtUTC": "2026-11-10T07:54:39Z",
+      "Attempts": 0,
+      "LastError": null,
+      "Updates": [
+        { "Description": "Sales order for C20000", "StatusText": "Complete" }
+      ]
+    },
+    {
+      "TransactionId": 184240,
+      "TransactionGUID": "9b1c4e7a-2f3d-4a8b-b6c5-0d1e2f3a4b05",
+      "StepText": "Awaiting validation",
+      "Status": "InProgress",
+      "SubmittedAtUTC": "2026-11-10T07:54:39Z",
+      "ProcessedOrFailedAtUTC": null,
+      "Attempts": 0,
+      "LastError": null,
+      "Updates": [
+        { "Description": "Sales order for C20000", "StatusText": "Waiting" }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,85 @@
+@page "/requires-validation"
+@inherits DocumentListPageBase<RequiresValidationRow>
+
+<PageTitle>Requires Validation</PageTitle>
+
+@* Documents held after SAP matching so a user can confirm or correct the matched customer, addresses, currency and lines
+   before the sales order is built. Depending on the channel's configuration WebSync holds no documents, only those with
+   low match scores, or every document. Selecting a row opens the validation editor in place of this list. *@
+
+@if (_editing != null)
+{
+    <ValidationEditor Row="@_editing" OnClosed="OnEditorClosed" />
+}
+else
+{
+    <div class="page-head">
+        <h1>Requires Validation</h1>
+        <span class="sub">Held for a user to check the SAP matches</span>
+    </div>
+
+    <div class="page-body">
+        <div class="page-card">
+        <TelerikLoaderContainer Visible="@IsLoading" />
+        <TelerikGrid @ref="GridRef" TItem="RequiresValidationRow" OnRead="OnReadAsync" Pageable="true" PageSize="@PageSize"
+                     Sortable="true" SelectionMode="GridSelectionMode.Single"
+                     SelectedItems="@SelectedItems" SelectedItemsChanged="@((IEnumerable<RequiresValidationRow> v) => OnSelectedItemsChanged(v))"
+                     Class="list-grid">
+            <GridToolBarTemplate>
+                <ListToolbar @bind-SearchText="SearchText" OnSearch="ApplySearchAsync" OnRefresh="Reload" />
+            </GridToolBarTemplate>
+            <GridColumns>
+                <GridColumn Field="@nameof(RequiresValidationRow.FileName)" Title="File name" />
+                <GridColumn Field="@nameof(RequiresValidationRow.UploadedAtUTC)" Title="Uploaded" Width="170px">
+                    <Template>@Time.Format(((RequiresValidationRow)context).UploadedAtUTC)</Template>
+                </GridColumn>
+                <GridColumn Field="@nameof(RequiresValidationRow.HeldSinceUTC)" Title="Held since" Width="170px">
+                    <Template>@Time.Format(((RequiresValidationRow)context).HeldSinceUTC)</Template>
+                </GridColumn>
+                <GridColumn Field="@nameof(RequiresValidationRow.LowestScore)" Title="Lowest score" Width="140px">
+                    <Template>
+                        @{ var row = (RequiresValidationRow)context; }
+                        @* red "No match" when empty, amber when any scored field is below its threshold, otherwise green *@
+                        <ScoreChip Score="@row.LowestScore" Threshold="@(row.AnyBelowThreshold ? double.MaxValue : 0)" />
+                    </Template>
+                </GridColumn>
+                <GridColumn Field="@nameof(RequiresValidationRow.FieldsToReview)" Title="Fields to review" Width="150px" />
+            </GridColumns>
+        </TelerikGrid>
+        </div>
+
+        <div class="legend">
+            <span class="muted">Lowest score (the document's weakest match):</span>
+            <TelerikChip Text="High confidence" ThemeColor="@ThemeConstants.Chip.ThemeColor.Success" Size="@ThemeConstants.Chip.Size.Small" />
+            <span class="small">all fields matched SAP confidently</span>
+            <TelerikChip Text="Low confidence" ThemeColor="@ThemeConstants.Chip.ThemeColor.Warning" Size="@ThemeConstants.Chip.Size.Small" />
+            <span class="small">some fields matched with low confidence; check them</span>
+            <TelerikChip Text="No match" ThemeColor="@ThemeConstants.Chip.ThemeColor.Error" Size="@ThemeConstants.Chip.Size.Small" />
+            <span class="small">some fields couldn't be matched to SAP</span>
+        </div>
+    </div>
+}
+
+@code {
+    protected override string Screen => "requires-validation";
+    protected override string DocumentIdOf(RequiresValidationRow row) => row.DocumentId;
+    protected override string FileNameOf(RequiresValidationRow row) => row.FileName;
+
+    private RequiresValidationRow? _editing;
+
+    // Selecting a row opens the editor in place of the list.
+    protected override void SelectionChanged() => _editing = Selected;
+
+    private void OnEditorClosed(bool listChanged)
+    {
+        _editing = null;
+        ClearSelection();
+
+        // The grid is recreated when the list comes back, so it reads again; that also picks up any change.
+    }
+}
+
+<style>
+    .page-body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+    .legend { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+</style>

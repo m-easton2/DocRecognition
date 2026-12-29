@@ -1,0 +1,64 @@
+﻿@inject Stratus.Style.Telerik.Models.Server.StratusPageLayoutDataAccessor layout
+
+
+@{
+    Layout = "_PageLayout";     //this comes from Stratus.Style.Telerik
+
+    layout.createNew((string)ViewData["Title"]);
+    layout.data.UseFlexLayout = true;
+    
+}
+
+@*
+    The _PageLayout view is designed to offer full screen operation where required,
+    in such a scheme, there is no limitation or width, nor margin above the title,
+    which we add here.
+
+    Is this layout also a candidate for moving to Stratus.Style.Telerik?
+*@
+
+@section Page_Header_ActionMenu {
+    <div class="row">
+        <div class="col-12 flex-fill text-end">
+            <button id="bt-menu">Admin Home</button>
+
+            <script>
+                $("#bt-menu").kendoButton({
+                    icon: "home"
+                });
+                $("#bt-menu").click((e) => {
+                    window.location.href = "/Admin";
+                });
+
+                // Define your toolbar buttons here
+
+            </script>
+            @if (layout.data.Theme == "embedded")
+            {
+                <button id="bt-signout">Sign Out</button>
+                <script>
+                    $("#bt-signout").click((e) => {
+                        window.location.href = "@layout.LogOutUrl";
+                    });
+                </script>
+            }
+        </div>
+    </div>
+}
+
+<div class="st-reading-pane h-100 overflow-auto">
+    <div class="container-fluid my-1">
+
+        @RenderBody()
+
+    </div>
+
+    @*
+    The outer layout does not contain a footer, since not all applications need it.
+    When required, the footer should appear inside the page.
+    *@
+    <footer>
+        <hr style="width: 5em; margin: 0 auto;" />
+    </footer>
+</div>
+

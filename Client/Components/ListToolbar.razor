@@ -1,0 +1,28 @@
+@* The grid toolbar shared by every list screen: a Refresh button, any screen-specific filters (ChildContent), and a
+   file-name search box. Search applies on Enter or when the box loses focus. *@
+
+<TelerikButton Icon="SvgIcon.ArrowRotateCw" OnClick="OnRefresh">Refresh</TelerikButton>
+
+@ChildContent
+
+<span class="k-spacer"></span>
+
+<TelerikTextBox Value="@SearchText" ValueChanged="@OnValueChanged" OnChange="@OnSearch" Placeholder="Search file name"
+                ShowClearButton="true" Width="240px" />
+
+@code {
+    [Parameter] public string SearchText { get; set; } = "";
+    [Parameter] public EventCallback<string> SearchTextChanged { get; set; }
+    [Parameter] public EventCallback OnSearch { get; set; }
+    [Parameter] public EventCallback OnRefresh { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    private async Task OnValueChanged(string value)
+    {
+        SearchText = value;
+        await SearchTextChanged.InvokeAsync(value);
+
+        // The clear button empties the box without a change event, so search straight away in that case.
+        if (string.IsNullOrEmpty(value)) await OnSearch.InvokeAsync();
+    }
+}

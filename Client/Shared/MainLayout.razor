@@ -1,0 +1,288 @@
+﻿@inherits LayoutComponentBase
+@implements IDisposable
+@inject NavigationManager Nav
+@inject CountsState Counts
+@inject Notifier Notifier
+@inject DocumentApiClient Api
+
+<TelerikRootComponent>
+    <TelerikNotification @ref="_notification" HorizontalPosition="NotificationHorizontalPosition.Right"
+                         VerticalPosition="NotificationVerticalPosition.Top" />
+
+    <TelerikDrawer Data="@_items" TItem="DrawerEntry" Mode="@DrawerMode.Push" Expanded="true" Width="110px" Class="vh-100"
+                   TextField="@nameof(DrawerEntry.Text)" SelectedItem="@_selected"
+                   SelectedItemChanged="@((DrawerEntry item) => OnItemSelected(item))">
+        <ItemTemplate Context="entry">
+            <span class="drawer-item" title="@entry.Text">
+                <TelerikSvgIcon Icon="@entry.Icon" />
+                <span class="drawer-text">@entry.Text</span>
+                @if (BadgeFor(entry) > 0)
+                {
+                    <TelerikBadge ThemeColor="@entry.BadgeColor" Position="BadgePosition.Inline">@BadgeFor(entry)</TelerikBadge>
+                }
+            </span>
+        </ItemTemplate>
+        <DrawerContent>
+            <main class="app-content">
+                @if (_config?.MissingSettings.Count > 0)
+                {
+                    <div class="app-banner app-banner-error">
+                        This application is not fully set up. Missing settings: <strong>@string.Join(", ", _config.MissingSettings)</strong>.
+                    </div>
+                }
+                else if (_config?.UsingSampleData == true)
+                {
+                    <div class="app-banner">Showing sample data. Changes are not sent anywhere until the WebSync connection is set up.</div>
+                }
+
+                @Body
+            </main>
+        </DrawerContent>
+    </TelerikDrawer>
+</TelerikRootComponent>
+
+@code {
+    private TelerikNotification? _notification;
+    private DocumentRecognitionUiConfig? _config;
+    private DrawerEntry? _selected;
+
+    public class DrawerEntry
+    {
+        public string Key { get; init; } = "";
+        public string Text { get; init; } = "";
+        public ISvgIcon Icon { get; init; } = SvgIcon.File;
+        public string BadgeColor { get; init; } = "";
+    }
+
+    // The drawer items, in order. The Key is also the page address.
+    private readonly List<DrawerEntry> _items = new()
+    {
+        new() { Key = "upload", Text = "Upload Files", Icon = SvgIcon.Upload },
+        new() { Key = "in-progress", Text = "In Progress", Icon = SvgIcon.Clock, BadgeColor = ThemeConstants.Badge.ThemeColor.Info },
+        new() { Key = "requires-validation", Text = "Requires Validation", Icon = SvgIcon.Pencil, BadgeColor = ThemeConstants.Badge.ThemeColor.Warning },
+        new() { Key = "failed", Text = "Failed", Icon = SvgIcon.ExclamationCircle, BadgeColor = ThemeConstants.Badge.ThemeColor.Error },
+        new() { Key = "complete", Text = "Complete", Icon = SvgIcon.CheckCircle },
+        new() { Key = "abandoned", Text = "Abandoned", Icon = SvgIcon.XCircle },
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        _selected = ItemForCurrentPage();
+
+        Nav.LocationChanged += OnLocationChanged;
+        Counts.Changed += OnCountsChanged;
+        Notifier.Shown += OnNotification;
+
+        await Counts.RefreshAsync();
+
+        var refreshSeconds = 30;
+        try
+        {
+            _config = await Api.GetConfigAsync();
+            refreshSeconds = _config.CountsRefreshSeconds;
+        }
+        catch (DocumentApiException) { }
+
+        Counts.StartTimer(refreshSeconds);
+    }
+
+    // Finds the drawer item that matches the current address.
+    private DrawerEntry? ItemForCurrentPage()
+    {
+        var page = Nav.ToBaseRelativePath(Nav.Uri).Trim('/');
+        if (page == "")
+            page = "upload";
+        return _items.FirstOrDefault(i => i.Key == page);
+    }
+
+    private int BadgeFor(DrawerEntry item) => item.Key switch
+    {
+        "in-progress" => Counts.Counts.InProgress,
+        "requires-validation" => Counts.Counts.RequiresValidation,
+        "failed" => Counts.Counts.Failed,
+        _ => 0
+    };
+
+    private void OnItemSelected(DrawerEntry item)
+    {
+        _selected = item;
+        Nav.NavigateTo(item.Key);
+    }
+
+    // Keeps the highlighted item right when the address changes.
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs e)
+    {
+        _selected = ItemForCurrentPage() ?? _selected;
+        InvokeAsync(StateHasChanged);
+    }
+
+    private void OnCountsChanged() => InvokeAsync(StateHasChanged);
+
+    private void OnNotification(string text, NotificationKind kind)
+    {
+        _notification?.Show(new NotificationModel
+        {
+            Text = text,
+            ThemeColor = kind switch
+            {
+                NotificationKind.Success => ThemeConstants.Notification.ThemeColor.Success,
+                NotificationKind.Warning => ThemeConstants.Notification.ThemeColor.Warning,
+                NotificationKind.Error => ThemeConstants.Notification.ThemeColor.Error,
+                _ => ThemeConstants.Notification.ThemeColor.Info
+            },
+            CloseAfter = kind == NotificationKind.Error ? 8000 : 4000,
+            Closable = true
+        });
+    }
+
+    public void Dispose()
+    {
+        Nav.LocationChanged -= OnLocationChanged;
+        Counts.Changed -= OnCountsChanged;
+        Notifier.Shown -= OnNotification;
+    }
+}
+
+
+<style>
+    :root {
+        --kendo-color-primary: #F28A1E;
+        --kendo-color-primary-hover: #E07B10;
+        --kendo-color-primary-active: #C96B08;
+        --kendo-color-primary-emphasis: #F8B877;
+        --kendo-color-primary-on-surface: #F28A1E;
+        --kendo-color-primary-subtle: #FDF1E3;
+        --kendo-color-primary-subtle-hover: #FBE7CE;
+        --kendo-color-primary-subtle-active: #F8D5AB;
+        --kendo-color-primary-on-subtle: #7A4100;
+    }
+    
+    .k-drawer {
+        background-color: #FBF8F3;
+        color: #3E4A56;
+        padding-top: 12px;
+        border-right: 1px solid #E6DFD5;
+    }
+
+    .k-drawer-item {
+        color: #5B6672;
+        border-radius: 10px;
+        transition: background-color .15s ease, color .15s ease;
+    }
+
+    .k-drawer-item:hover {
+        background-color: #F3EDE4;
+        color: #1F2933;
+        border-radius: 10px;
+    }
+
+    /* a soft orange tile with a bright edge on the left. */
+    .k-drawer-item.k-selected {
+        position: relative;
+        color: #7A4100;
+        font-weight: 700;
+        background-color: #FDF1E3;
+        border-radius: 10px;
+    }
+
+    .k-drawer-item.k-selected::before {
+        content: "";
+        position: absolute;
+        left: -8px;
+        top: 10px;
+        bottom: 10px;
+        width: 3px;
+        border-radius: 0 3px 3px 0;
+        background: #F28A1E;
+    }
+
+    .k-drawer-item.k-selected .k-svg-icon { color: #F28A1E; }
+
+    .k-drawer-item.k-selected:hover {
+        background-color: #FBE7CE;
+        color: #7A4100;
+        border-radius: 10px;
+    }
+
+    .k-pager-numbers {
+        background-color: #F28A1E;
+        border-color: #F28A1E;
+    }
+    /* Grid pager: the current page number is orange with dark text, like the selected drawer item. */
+    .k-pager-numbers .k-button.k-selected,
+    .k-pager-numbers .k-button.k-selected:hover {
+        color: #2B2F33;
+        font-weight: bold;
+    }
+
+    .k-pager-numbers .k-button:focus,
+    .k-pager-numbers .k-button.k-focus {
+        box-shadow: 0 0 0 2px rgba(246, 138, 30);
+    }
+
+    /* Fill the window: the drawer takes the full height and the page content the space beside it. */
+    html, body, #app { 
+        height: 100%; margin: 0; overflow: hidden; 
+    }
+
+    .k-drawer-container, .k-drawer-content { 
+        height: 100vh; 
+    }
+
+    .k-drawer-content {
+        min-width: 0; 
+        display: flex; 
+        flex-direction: column; 
+    }
+
+
+    /* icon on top, label below, count badge in the top right corner. */
+    .k-drawer-item { height: auto; padding: 0; margin: 4px 8px; }
+    .drawer-item { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; width: 100%; padding: 14px 4px; text-align: center; }
+    .drawer-item .k-svg-icon { font-size: 24px; color: #7B8794; }
+    .drawer-text { font-size: 12px; font-weight: 600; line-height: 1.2; }
+    .drawer-item .k-badge { position: absolute; top: 4px; right: 4px; margin: 0; }
+
+    /* Shared by every page: heading on top, the rest of the height for the splitter / grid. */
+    .app-content {
+        flex: 1;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        padding: 12px;
+        background: #f6f1ea
+    }
+    
+    .page-head { display: flex; align-items: baseline; gap: 12px; }
+    .page-head h1 { font-size: 20px; margin: 0; }
+    .sub, .muted, .small { color: #757575; }
+
+    /* The grid / upload area is a white card on the grey background. */
+    .page-splitter, .page-card { 
+        flex: 1; 
+        min-height: 0; 
+        height: auto !important; 
+        background: #fff; 
+        border: 1px solid #C3C9D0; 
+        border-radius: 8px; 
+        overflow: hidden; 
+        box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12); 
+    }
+
+    .page-card { 
+        position: relative; 
+        display: flex; 
+        flex-direction: column; 
+    }
+
+    .k-pane { 
+        display: flex; 
+        flex-direction: column; 
+    }
+
+    .list-grid { flex: 1; min-height: 0; height: 100%; }
+    .detail-panel { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 12px; gap: 8px; }
+
+
+ </style>

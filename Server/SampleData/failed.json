@@ -1,0 +1,23 @@
+{
+  "Items": [
+    {
+      "DocumentId": "3f6e2a1c-8b4d-4e2f-9a71-1c2d3e4f5a21",
+      "FileName": "PO-10438.pdf",
+      "FailedStepText": "Recognition results could not be retrieved",
+      "Error": "Textract job FAILED: unsupported document format. The file may be password-protected or damaged.",
+      "IsStalled": false,
+      "UploadedAtUTC": "2026-11-10T09:02:11Z",
+      "FailedAtUTC": "2026-11-10T09:31:55Z"
+    },
+    {
+      "DocumentId": "3f6e2a1c-8b4d-4e2f-9a71-1c2d3e4f5a22",
+      "FileName": "Fenwick-PO-3311.pdf",
+      "FailedStepText": "Processing stopped before completion",
+      "Error": "",
+      "IsStalled": true,
+      "UploadedAtUTC": "2026-11-09T14:10:27Z",
+      "FailedAtUTC": "2026-11-09T14:42:08Z"
+    }
+  ],
+  "Total": 2
+}

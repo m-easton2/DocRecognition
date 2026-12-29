@@ -1,0 +1,21 @@
+{
+  "Items": [
+    {
+      "DocumentId": "3f6e2a1c-8b4d-4e2f-9a71-1c2d3e4f5a41",
+      "FileName": "Harbour-PO-551.pdf",
+      "AbandonedBy": "a.patel",
+      "Reason": "Duplicate of order 88117, already entered manually.",
+      "UploadedAtUTC": "2026-11-09T09:12:50Z",
+      "AbandonedAtUTC": "2026-11-09T10:24:20Z"
+    },
+    {
+      "DocumentId": "3f6e2a1c-8b4d-4e2f-9a71-1c2d3e4f5a42",
+      "FileName": "scan_0029.pdf",
+      "AbandonedBy": "j.smith",
+      "Reason": "Not a purchase order (delivery note scanned by mistake).",
+      "UploadedAtUTC": "2026-11-08T15:44:10Z",
+      "AbandonedAtUTC": "2026-11-08T16:55:40Z"
+    }
+  ],
+  "Total": 2
+}

@@ -1,0 +1,117 @@
+@inject DocumentApiClient Api
+@inject IJSRuntime JS
+
+@* Shows a document. Either DocumentId (the file is streamed through the app's server, so the browser never holds the
+   service credentials) or LocalBytes (a file the user has chosen but not uploaded yet).
+   The viewer is chosen by content type, not by extension. *@
+
+<div class="doc-viewer">
+    @if (_loading)
+    {
+        <div class="doc-viewer-message">Loading document...</div>
+    }
+    else if (_message != null)
+    {
+        <div class="doc-viewer-message">@_message</div>
+    }
+    else if (_bytes != null && IsPdf)
+    {
+        @if (DocumentId != null)
+        {
+            <div class="doc-viewer-toolbar">
+                <TelerikButton Icon="SvgIcon.HyperlinkOpen" FillMode="@ThemeConstants.Button.FillMode.Flat" OnClick="OpenInNewTab">Open in new tab</TelerikButton>
+            </div>
+        }
+        <TelerikPdfViewer Data="@_bytes" Zoom="@Zoom" Class="doc-viewer-pdf" />
+    }
+    else if (_bytes != null)
+    {
+        <div class="doc-viewer-message">
+            Preview not available for this file type.
+            @if (DocumentId != null)
+            {
+                <div><a href="@Api.FileUrl(DocumentId)" download>Download</a></div>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    /// <summary>A document held by the service.</summary>
+    [Parameter] public string? DocumentId { get; set; }
+
+    /// <summary>A local file that hasn't been uploaded yet (Upload Files screen).</summary>
+    [Parameter] public byte[]? LocalBytes { get; set; }
+    [Parameter] public string? LocalContentType { get; set; }
+
+    /// <summary>The zoom the PDF opens at: 1 is 100%, 0.75 is 75%.</summary>
+    [Parameter] public decimal Zoom { get; set; } = 1m;
+
+    private byte[]? _bytes;
+    private string _contentType = "";
+    private string? _message;
+    private bool _loading;
+
+    private string? _loadedId;
+    private byte[]? _loadedLocal;
+
+    private bool IsPdf => _contentType.Equals("application/pdf", StringComparison.OrdinalIgnoreCase);
+
+    protected override async Task OnParametersSetAsync()
+    {
+        // Only reload when what is being shown actually changes.
+        if (DocumentId != null && DocumentId != _loadedId)
+        {
+            _loadedId = DocumentId;
+            _loadedLocal = null;
+            await LoadRemoteAsync(DocumentId);
+        }
+        else if (DocumentId == null && !ReferenceEquals(LocalBytes, _loadedLocal))
+        {
+            _loadedId = null;
+            _loadedLocal = LocalBytes;
+            _message = null;
+            _bytes = LocalBytes;
+            _contentType = LocalContentType ?? "application/pdf";
+        }
+    }
+
+    private async Task LoadRemoteAsync(string documentId)
+    {
+        _loading = true;
+        _message = null;
+        _bytes = null;
+        try
+        {
+            var (bytes, contentType) = await Api.GetFileAsync(documentId);
+
+            // The user may have selected another row while this was loading.
+            if (documentId != _loadedId) return;
+
+            _bytes = bytes;
+            _contentType = contentType;
+        }
+        catch (DocumentApiException ex) when (ex.IsNotFound)
+        {
+            _message = "The original file is no longer stored";
+        }
+        catch (DocumentApiException ex)
+        {
+            _message = $"The document could not be loaded: {ex.Message}";
+        }
+        finally
+        {
+            if (documentId == _loadedId) _loading = false;
+        }
+    }
+
+    private async Task OpenInNewTab()
+    {
+        if (DocumentId != null)
+            await JS.InvokeVoidAsync("docRecog.openInNewTab", Api.FileUrl(DocumentId));
+    }
+}
+
+<style>
+    .doc-viewer { flex: 1; min-height: 0; display: flex; flex-direction: column; height: 70vh; }
+    .doc-viewer-pdf { flex: 1; min-height: 0; height: 100%; }</style>

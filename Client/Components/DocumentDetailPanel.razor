@@ -1,0 +1,53 @@
+@inject DocumentApiClient Api
+@inject Notifier Notifier
+
+@* The detail panel shared by In Progress, Failed, Complete and Abandoned: a tab strip with Processing history and
+   Document. The history is loaded when a row is selected; the file is only fetched when the Document tab is shown. *@
+
+<div class="detail-panel">
+    <div class="detail-title">@FileName</div>
+
+    <TelerikTabStrip @bind-ActiveTabId="@_tab" Class="detail-tabs">
+        <TabStripTab Id="history" Title="Processing history">
+            <ProcessingHistory History="@_history" />
+        </TabStripTab>
+        <TabStripTab Id="document" Title="Document">
+            @if (_tab == "document")
+            {
+                <DocumentViewer DocumentId="@DocumentId" />
+            }
+        </TabStripTab>
+    </TelerikTabStrip>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string DocumentId { get; set; } = "";
+    [Parameter] public string FileName { get; set; } = "";
+
+    private DocumentHistory? _history;
+    private string _tab = "history";
+    private string? _loadedId;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (DocumentId == _loadedId) return;
+
+        _loadedId = DocumentId;
+        _history = null;
+
+        try
+        {
+            var history = await Api.GetHistoryAsync(DocumentId);
+
+            // Ignore the result if another row was selected while this was loading.
+            if (DocumentId == _loadedId) _history = history;
+        }
+        catch (DocumentApiException ex)
+        {
+            Notifier.Error($"The processing history could not be loaded: {ex.Message}");
+        }
+    }
+}
+
+<style>
+    .detail-tabs { flex: 1; min-height: 0; display: flex; flex-direction: column; }</style>

@@ -1,0 +1,52 @@
+﻿<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>annotations</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Content Remove="Pages\Shared\_ReadingContainer.cshtml" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Sample data for SampleDocumentRecognitionClient (delete with the stand-in once the real client is used) -->
+    <Content Update="SampleData\**\*" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="SampleData\sample.pdf" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!--<ProjectReference Include="..\..\..\..\Stratus-Cloud\Src\_dev\Cloud\DataInterfaces\B1ServiceLayer\Stratus.Cloud.DataInterfaces.B1ServiceLayer.csproj" />-->
+    <ProjectReference Include="..\..\..\..\Stratus-Cloud\plugin-SharedRPC\plugin-SharedRPC\plugin-SharedRPC.Common\plugin-SharedRPC.Common.csproj" />
+    <ProjectReference Include="..\Client\StratusDocRecognition.Client.csproj" />
+  
+  </ItemGroup>
+
+  <ItemGroup>
+	<!--<PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly.DevServer" Version="8.0.19" />-->
+	<PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly.Server" Version="8.0.21" />
+	<PackageReference Include="Microsoft.AspNetCore.SignalR.Common" Version="8.0.33" />
+	<PackageReference Include="NLog" Version="5.2.8" />
+	  <PackageReference Include="NLog.Web.AspNetCore" Version="5.3.8" />
+	  <PackageReference Include="SQLitePCLRaw.lib.e_sqlite3" Version="3.53.3" />
+	  <PackageReference Include="Stratus.Cloud.DataInterfaces" Version="2.8.0-rc57" />
+	  <PackageReference Include="Stratus.Cloud.DataInterfaces.B1ServiceLayer" Version="2.8.0-rc57" />
+	  <PackageReference Include="Stratus.Cloud.DataInterfaces.DIAPI" Version="2.8.0-rc57" />
+	  <PackageReference Include="Stratus.Cloud.DataInterfaces.NetConnector" Version="2.8.0-rc57" />
+	  <PackageReference Include="Stratus.Cloud.DataInterfaces.ODBC" Version="2.8.0-rc57" />
+	  <PackageReference Include="Stratus.Cloud.DataInterfaces.PetaPoco" Version="2.8.0-rc57" />
+	  <PackageReference Include="Stratus.Cloud.DataInterfaces.Reactive" Version="2.8.0-rc57" />
+	  <PackageReference Include="Stratus.Cloud.DataInterfaces.Rpc" Version="2.8.0-rc57" />
+	  <PackageReference Include="Stratus.Cloud.DataInterfaces.WebService" Version="2.8.0-rc57" />
+  </ItemGroup>
+
+	<ItemGroup>
+		<PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" Version="4.13.0" />
+		<PackageReference Include="Stratus.Style.Telerik" Version="2.8.0-rc57" />
+		<PackageReference Include="System.Security.Cryptography.Pkcs" Version="9.0.0" />
+		<PackageReference Include="System.Security.Cryptography.Xml" Version="8.0.5" />
+		<PackageReference Include="Telerik.UI.for.Blazor" Version="15.2.0" />
+	</ItemGroup>
+
+</Project>

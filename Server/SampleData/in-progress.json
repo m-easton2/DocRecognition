@@ -1,0 +1,21 @@
+{
+  "Items": [
+    {
+      "DocumentId": "3f6e2a1c-8b4d-4e2f-9a71-1c2d3e4f5a01",
+      "FileName": "Northwind PO 10440.pdf",
+      "StatusText": "Awaiting validation",
+      "UploadedAtUTC": "2026-11-10T07:41:09Z",
+      "StepSubmittedAtUTC": "2026-11-10T07:54:39Z",
+      "Attempts": 0
+    },
+    {
+      "DocumentId": "3f6e2a1c-8b4d-4e2f-9a71-1c2d3e4f5a02",
+      "FileName": "Order_88114_Acme.pdf",
+      "StatusText": "Creating sales order in SAP",
+      "UploadedAtUTC": "2026-11-10T08:52:17Z",
+      "StepSubmittedAtUTC": "2026-11-10T09:20:05Z",
+      "Attempts": 0
+    }
+  ],
+  "Total": 2
+}

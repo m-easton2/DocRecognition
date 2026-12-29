@@ -1,0 +1,14 @@
+{
+  "Items": [
+    {
+      "DocumentId": "3f6e2a1c-8b4d-4e2f-9a71-1c2d3e4f5a01",
+      "FileName": "Northwind PO 10440.pdf",
+      "UploadedAtUTC": "2026-11-10T07:41:09Z",
+      "HeldSinceUTC": "2026-11-10T07:54:39Z",
+      "LowestScore": 52,
+      "FieldsToReview": 4,
+      "AnyBelowThreshold": true
+    }
+  ],
+  "Total": 1
+}

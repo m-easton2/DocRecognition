@@ -1,0 +1,927 @@
+@using System.Text.Json
+@inject DocumentApiClient Api
+@inject SapApiClient Sap
+@inject CountsState Counts
+@inject Notifier Notifier
+@inject LocalTime Time
+
+@* The validation editor: the document on the left, the matched data on the right, so the user reads the source while
+   correcting. The user corrects the SAP matches and approves the document, or rejects it (which makes it Abandoned).
+
+   All SAP data (customers, addresses, currencies, items, UoMs and prices) is read live through the on-premise connector
+   by the app's server. Edits are never saved part-way: a validation is completed in one go by Approve or Reject, and a
+   document that is left and opened again starts from the data it was held with. *@
+
+<div class="editor">
+    @if (_loading)
+    {
+        <div class="doc-viewer-message">Loading...</div>
+    }
+    else if (_ed == null)
+    {
+        <div class="doc-viewer-message">This document could not be loaded.</div>
+        <div class="editor-actions"><TelerikButton OnClick="@(() => Close(false))">Back to list</TelerikButton></div>
+    }
+    else
+    {
+        <div class="editor-head">
+            <TelerikButton Icon="SvgIcon.ArrowLeft" FillMode="@ThemeConstants.Button.FillMode.Flat" OnClick="RequestClose">Back to list</TelerikButton>
+            <h1>@Row.FileName</h1>
+            <TelerikChip Text="Awaiting validation" ThemeColor="@ThemeConstants.Chip.ThemeColor.Warning" />
+            <span class="sub">Held since @Time.Format(Row.HeldSinceUTC)</span>
+            <span class="sub"><strong>@FieldsToReview</strong> field@(FieldsToReview == 1 ? "" : "s") to review</span>
+            <span class="k-spacer"></span>
+            <TelerikButton OnClick="RequestClose" Enabled="@(!_busy)">Cancel</TelerikButton>
+            <TelerikButton ThemeColor="@ThemeConstants.Button.ThemeColor.Error" Icon="SvgIcon.XCircle" OnClick="OpenReject" Enabled="@(!_busy)">Reject</TelerikButton>
+            @* Approve is always enabled: clicking it runs the checks and lists anything that is wrong. *@
+            <TelerikButton ThemeColor="@ThemeConstants.Button.ThemeColor.Success" Icon="SvgIcon.CheckCircle" OnClick="TryApproveAsync" Enabled="@(!_busy)">Approve</TelerikButton>
+        </div>
+
+        <TelerikSplitter Class="editor-splitter">
+            <SplitterPanes>
+                <SplitterPane Size="42%" Min="320px" Collapsible="true">
+                    <DocumentViewer DocumentId="@Row.DocumentId" Zoom="0.75m" />
+                </SplitterPane>
+                <SplitterPane Min="480px" Collapsible="false">
+                    <div class="editor-form">
+                        <div class="editor-section-head">
+                            <h2>Header</h2>
+                            <span class="k-spacer"></span>
+                            <label class="only-review">Only show fields to review
+                                <TelerikSwitch @bind-Value="_onlyReview" OnLabel="ON" OffLabel="OFF" Width="64px" />
+                            </label>
+                        </div>
+
+                        @if (_sapDown)
+                        {
+                            <div class="sap-down"><TelerikSvgIcon Icon="SvgIcon.WarningTriangle" /> SAP cannot be reached right now. You can still reject or cancel; Approve needs SAP to confirm the codes.</div>
+                        }
+
+                        <div class="editor-grid">
+                            @if (ShowScored(_ed.Customer, _ed.MinimumCardCodeConfidence, "customer"))
+                            {
+                                <div class="field">
+                                    <label>Customer <ScoreChip Score="@_ed.Customer.Score" Threshold="@_ed.MinimumCardCodeConfidence" User="@_user.Contains("customer")" /></label>
+                                    <SapPickerBox Value="@_ed.Customer.Value" Selected="@_custOption" Search="SearchCustomers"
+                                                  OnPicked="OnCustomerPicked" OnSearchClick="OpenCustomerPicker" Invalid="@_invalid.Contains("customer")" />
+                                    <span class="small">Extracted: "@_ed.Customer.PdfText"</span>
+                                </div>
+                            }
+
+                            <div class="field">
+                                <label>Customer reference</label>
+                                <TelerikTextBox @bind-Value="_ed.CustomerReference" Width="100%" />
+                                <span class="small">Extracted document reference</span>
+                            </div>
+
+                            <div class="field">
+                                <label>Delivery date <span class="err-text">*</span></label>
+                                <div class="@(_invalid.Contains("delivery") ? "invalid-field" : "")">
+                                    <TelerikDatePicker Value="@_ed.DeliveryDate" ValueChanged="@((DateTime? v) => OnDeliveryChanged(v))" Format="dd/MM/yyyy" Width="100%" />
+                                </div>
+                            </div>
+
+                            @if (ShowScored(_ed.BillTo, _ed.MinimumCardCodeConfidence, "billto"))
+                            {
+                                <div class="field">
+                                    <label>Bill-to address <ScoreChip Score="@_ed.BillTo.Score" Threshold="@_ed.MinimumCardCodeConfidence" User="@_user.Contains("billto")" /></label>
+                                    <TelerikDropDownList @key="@_addresses" Data="@_addresses.BillTo" TextField="@nameof(AddressRef.Display)" ValueField="@nameof(AddressRef.AddressID)"
+                                                         Value="@_ed.BillTo.Value" ValueChanged="@((string v) => OnAddressChanged(_ed.BillTo, "billto", v))"
+                                                         Enabled="@HasCustomer" Width="100%" />
+                                    <span class="small">Extracted: "@_ed.BillTo.PdfText"</span>
+                                </div>
+                            }
+
+                            @if (ShowScored(_ed.ShipTo, _ed.MinimumCardCodeConfidence, "shipto"))
+                            {
+                                <div class="field">
+                                    <label>Ship-to address <ScoreChip Score="@_ed.ShipTo.Score" Threshold="@_ed.MinimumCardCodeConfidence" User="@_user.Contains("shipto")" /></label>
+                                    <TelerikDropDownList @key="@_addresses" Data="@_addresses.ShipTo" TextField="@nameof(AddressRef.Display)" ValueField="@nameof(AddressRef.AddressID)"
+                                                         Value="@_ed.ShipTo.Value" ValueChanged="@((string v) => OnAddressChanged(_ed.ShipTo, "shipto", v))"
+                                                         Enabled="@HasCustomer" Width="100%" />
+                                    <span class="small">Extracted: "@_ed.ShipTo.PdfText"</span>
+                                </div>
+                            }
+
+                            <div class="field">
+                                <label>Currency</label>
+                                <div class="@(_invalid.Contains("currency") ? "invalid-field" : "")">
+                                    <TelerikDropDownList @key="@_currencies" Data="@_currencies" Value="@_ed.Currency"
+                                                         ValueChanged="@((string v) => OnCurrencyChanged(v))" Enabled="@HasCustomer" Width="100%" />
+                                </div>
+                            </div>
+
+                            <div class="field">
+                                <label>Contact email</label>
+                                <TelerikTextBox @bind-Value="_ed.ContactEmail" Width="100%" />
+                            </div>
+
+                            <div class="field">
+                                <label>Contact phone</label>
+                                <TelerikTextBox @bind-Value="_ed.ContactPhone" Width="100%" />
+                            </div>
+                        </div>
+
+                        <div class="totals @(_ed.ExtractedNet is not null && TotalsDiffer ? "totals-differ" : "")">
+                            <strong>Totals</strong>
+                            <span>Lines net (ex VAT) <strong>@Money(LinesNet)</strong></span>
+                            @if (_ed.ExtractedNet is null)
+                            {
+                                <span class="muted">Net not found on the PDF</span>
+                            }
+                            else
+                            {
+                                <span class="muted">PDF net @Money(_ed.ExtractedNet) · VAT @Money(_ed.ExtractedVat) · Total @Money(_ed.ExtractedTotal)</span>
+                                @if (TotalsDiffer)
+                                {
+                                    <span class="warn" title="The lines net differs from the PDF's net"><TelerikSvgIcon Icon="SvgIcon.WarningTriangle" /></span>
+                                }
+                                else
+                                {
+                                    <span class="ok" title="The lines net matches the PDF's net"><TelerikSvgIcon Icon="SvgIcon.Check" /></span>
+                                }
+                            }
+                        </div>
+
+                        <div class="editor-section-head">
+                            <h2>Lines</h2>
+                            <span class="small">All values are editable. Use the search button to choose an item from SAP. UoM lists the selected item's SAP units.</span>
+                        </div>
+
+                        <table class="editor-lines">
+                            <thead>
+                                <tr>
+                                    <th>#</th><th>Item code</th><th>Description</th><th>Score</th><th>UoM</th>
+                                    <th>Qty</th><th>Price (ex VAT)</th><th>Line total (ex VAT)</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var line in _ed.Lines)
+                                {
+                                    var key = "line" + line.LineIndex;
+                                    if (!ShowScored(line.ItemCode, _ed.MinimumItemCodeConfidence, key)) { continue; }
+                                    var item = ItemFor(line);
+                                    <tr>
+                                        <td>@(line.LineIndex + 1)</td>
+                                        <td class="col-item">
+                                            <SapPickerBox Value="@line.ItemCode.Value" Selected="@OptionFor(item)" Search="SearchItems" Placeholder="Type an item..." CodeOnly="true"
+                                                          OnPicked="@((PickOption o) => OnItemPicked(line, o))"
+                                                          OnSearchClick="@(() => OpenItemPicker(line))" Invalid="@_invalid.Contains(key)" />
+                                            <span class="small">PDF: @line.ItemCode.PdfText</span>
+                                        </td>
+                                        <td>
+                                            @if (item != null)
+                                            {
+                                                <div>@item.ItemName</div>
+                                            }
+                                            else
+                                            {
+                                                <div class="err-text">No SAP item selected</div>
+                                            }
+                                            <span class="small">@line.PdfDescription</span>
+                                        </td>
+                                        <td><ScoreChip Score="@line.ItemCode.Score" Threshold="@_ed.MinimumItemCodeConfidence" User="@_user.Contains(key)" /></td>
+                                        <td>
+                                            <TelerikDropDownList Data="@UoMCodes(item)" Value="@line.UoM" ValueChanged="@((string v) => OnUoMChanged(line, v))"
+                                                                 Enabled="@(item != null)" Width="90px" />
+                                        </td>
+                                        <td>
+                                            <TelerikNumericTextBox Value="@line.Quantity" ValueChanged="@((decimal? v) => OnQuantityChanged(line, v))" Format="N2" Width="90px" />
+                                        </td>
+                                        <td>
+                                            <TelerikNumericTextBox Value="@line.UnitPriceExVAT" ValueChanged="@((decimal? v) => OnPriceChanged(line, v))" Format="N2" Width="100px" />
+                                            @if (_calcUnit.Contains(line.LineIndex))
+                                            {
+                                                <span class="small">calculated (total ÷ qty)</span>
+                                            }
+                                            <span class="small">@PriceText(line.LineIndex)</span>
+                                        </td>
+                                        <td class="num">@Money(line.LineTotalExVAT)</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                        @if (_onlyReview && HiddenLines > 0)
+                        {
+                            <div class="small">@HiddenLines line@(HiddenLines == 1 ? "" : "s") hidden (nothing to review).</div>
+                        }
+                    </div>
+                </SplitterPane>
+            </SplitterPanes>
+        </TelerikSplitter>
+    }
+</div>
+
+@* Approve check 1: missing or invalid data. Lists every problem at once; nothing is sent. *@
+<TelerikDialog @bind-Visible="_checkVisible" Title="This document can't be approved yet" Width="480px">
+    <DialogContent>
+        <p>Correct the following, then click Approve again:</p>
+        <ul>
+            @foreach (var problem in _problems)
+            {
+                <li>@problem</li>
+            }
+        </ul>
+    </DialogContent>
+    <DialogButtons>
+        <TelerikButton ThemeColor="@ThemeConstants.Button.ThemeColor.Primary" OnClick="@(() => _checkVisible = false)">OK</TelerikButton>
+    </DialogButtons>
+</TelerikDialog>
+
+@* Approve check 2: totals. A difference usually means Textract misread a quantity or price, but it can be deliberate. *@
+<TelerikDialog @bind-Visible="_totalsVisible" Title="Totals don't match" Width="480px">
+    <DialogContent>
+        <p>@_totalsMessage</p>
+    </DialogContent>
+    <DialogButtons>
+        <TelerikButton ThemeColor="@ThemeConstants.Button.ThemeColor.Primary" OnClick="ConfirmTotalsAsync">Approve</TelerikButton>
+        <TelerikButton OnClick="@(() => _totalsVisible = false)">Go back</TelerikButton>
+    </DialogButtons>
+</TelerikDialog>
+
+<TelerikDialog @bind-Visible="_discardVisible" Title="Discard your changes?" Width="420px">
+    <DialogContent>
+        <p>You have changed this document. Leaving now discards those changes, and it will open again with the data it was held with.</p>
+    </DialogContent>
+    <DialogButtons>
+        <TelerikButton ThemeColor="@ThemeConstants.Button.ThemeColor.Primary" OnClick="@(() => Close(false))">Discard</TelerikButton>
+        <TelerikButton OnClick="@(() => _discardVisible = false)">Keep editing</TelerikButton>
+    </DialogButtons>
+</TelerikDialog>
+
+<TelerikDialog @bind-Visible="_rejectVisible" Title="Reject document" Width="480px">
+    <DialogContent>
+        <p>Reject <strong>@Row.FileName</strong>? It will move to <strong>Abandoned</strong> and can be reopened later.</p>
+        <label for="reject-reason">Reason <span class="err-text">*</span></label>
+        <TelerikTextArea Id="reject-reason" @bind-Value="_reason" Rows="4" Width="100%" />
+    </DialogContent>
+    <DialogButtons>
+        <TelerikButton ThemeColor="@ThemeConstants.Button.ThemeColor.Error" OnClick="RejectAsync" Enabled="@(!_busy)">Reject</TelerikButton>
+        <TelerikButton OnClick="@(() => _rejectVisible = false)">Cancel</TelerikButton>
+    </DialogButtons>
+</TelerikDialog>
+
+<SapMasterDataPicker @bind-Visible="_pickerVisible" Kind="@_pickerKind" InitialSearch="@_pickerSearch" Reference="@_pickerReference"
+                     LineNumber="@_pickerLine" OnCustomerSelected="OnCustomerPickedFromDialog" OnItemSelected="OnItemPickedFromDialog" />
+
+@code {
+    [Parameter, EditorRequired] public RequiresValidationRow Row { get; set; } = default!;
+
+    /// <summary>Raised when the editor closes. True = the list changed (approved, rejected or already handled) and must reload.</summary>
+    [Parameter] public EventCallback<bool> OnClosed { get; set; }
+
+    private enum PriceStatus { None, Loading, Ready, Unavailable }
+    private record PriceInfo(PriceStatus Status, decimal? Net);
+
+    private ValidationDetail? _detail;
+    private ValidationEditorData? _ed;
+    private string _snapshot = "";
+    private bool _loading = true;
+    private bool _busy;
+    private bool _onlyReview;
+    private bool _sapDown;
+
+    // Fields the user has changed (they show the blue "User" chip and stop counting as "to review"), and fields marked
+    // invalid by the Approve checks.
+    private readonly HashSet<string> _user = new();
+    private readonly HashSet<string> _invalid = new();
+
+    // Lines whose Qty or Price the user edited, and lines where the PDF gave only a line total so the unit price shown is
+    // calculated (a calculated unit price is only sent back if the user edits that line).
+    private readonly HashSet<int> _edited = new();
+    private readonly HashSet<int> _calcUnit = new();
+
+    // SAP data already fetched is kept in memory and not fetched again while the editor stays open.
+    private readonly Dictionary<string, ItemRef> _items = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, CustomerAddresses> _addressCache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, List<string>> _currencyCache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<int, PriceInfo> _prices = new();
+    private CustomerAddresses _addresses = new();
+    private List<string> _currencies = new();
+    private PickOption? _custOption;
+
+    // Dialogs.
+    private bool _checkVisible;
+    private List<string> _problems = new();
+    private bool _totalsVisible;
+    private string _totalsMessage = "";
+    private bool _discardVisible;
+    private bool _rejectVisible;
+    private string _reason = "";
+    private bool _pickerVisible;
+    private SapMasterDataPicker.PickerKind _pickerKind;
+    private string? _pickerSearch;
+    private string? _pickerReference;
+    private int? _pickerLine;
+    private ValidationLine? _pickerForLine;
+
+    private bool HasCustomer => !string.IsNullOrWhiteSpace(_ed?.Customer.Value);
+
+    // ---- loading ----
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _detail = await Api.GetValidationAsync(Row.DocumentId);
+            _ed = _detail.Editor;
+        }
+        catch (DocumentApiException ex) when (ex.IsConflict)
+        {
+            // No longer waiting for validation: someone else has handled it.
+            Notifier.Warning("This document was already handled by another user");
+            _loading = false;
+            await OnClosed.InvokeAsync(true);
+            return;
+        }
+        catch (DocumentApiException ex)
+        {
+            Notifier.Error(ex.Message);
+            _loading = false;
+            return;
+        }
+
+        // If the PDF gave only a line total, show the unit price as total / quantity and remember that it is calculated.
+        foreach (var line in _ed.Lines)
+        {
+            if (line.UnitPriceExVAT is null && line.LineTotalExVAT.HasValue && line.Quantity is > 0)
+            {
+                line.UnitPriceExVAT = Math.Round(line.LineTotalExVAT.Value / line.Quantity.Value, 4);
+                _calcUnit.Add(line.LineIndex);
+            }
+        }
+
+        _snapshot = JsonSerializer.Serialize(_ed);
+        _loading = false;
+        StateHasChanged();
+
+        await LoadSapDataAsync();
+    }
+
+    /// <summary>
+    /// When the editor opens: one call for the details of every line's item, the customer's addresses and currencies, then
+    /// one batched price call for all lines.
+    /// </summary>
+    private async Task LoadSapDataAsync()
+    {
+        if (_ed == null) return;
+
+        try
+        {
+            var codes = _ed.Lines.Select(l => l.ItemCode.Value).Where(c => !string.IsNullOrWhiteSpace(c)).Select(c => c!).ToList();
+            var itemsTask = codes.Count > 0 ? Sap.GetItemsAsync(codes) : Task.FromResult(new List<ItemRef>());
+            var customerTask = HasCustomer ? LoadCustomerAsync(_ed.Customer.Value!) : Task.CompletedTask;
+            await Task.WhenAll(itemsTask, customerTask);
+
+            foreach (var item in itemsTask.Result) _items[item.ItemCode] = item;
+        }
+        catch (DocumentApiException ex) when (ex.IsSapUnavailable)
+        {
+            _sapDown = true;
+        }
+        catch (DocumentApiException ex)
+        {
+            Notifier.Error(ex.Message);
+        }
+
+        StateHasChanged();
+        await RefreshPricesAsync(_ed.Lines.Select(l => l.LineIndex));
+    }
+
+    /// <summary>Loads the customer's display name, addresses and currencies (kept for the life of the editor).</summary>
+    private async Task LoadCustomerAsync(string cardCode)
+    {
+        var search = await Sap.SearchCustomersAsync(cardCode, 0, 10);
+        var customer = search.Items.FirstOrDefault(c => c.CardCode.Equals(cardCode, StringComparison.OrdinalIgnoreCase));
+        if (customer != null) _custOption = ToOption(customer);
+
+        await LoadCustomerListsAsync(cardCode);
+    }
+
+    private async Task LoadCustomerListsAsync(string cardCode)
+    {
+        if (!_addressCache.TryGetValue(cardCode, out var addresses))
+        {
+            var addressTask = Sap.GetAddressesAsync(cardCode);
+            var currencyTask = Sap.GetCurrenciesAsync(cardCode);
+            await Task.WhenAll(addressTask, currencyTask);
+            addresses = _addressCache[cardCode] = addressTask.Result;
+            _currencyCache[cardCode] = currencyTask.Result;
+        }
+
+        _addresses = addresses;
+        _currencies = _currencyCache[cardCode];
+    }
+
+    // ---- scoring ----
+
+    private bool NeedsReview(ValidationField field, double threshold, string key)
+        => !_user.Contains(key) && (field.Score is null || field.Score < threshold);
+
+    /// <summary>With "Only show fields to review" on, scored fields that are fine (green, or already changed by the user) are hidden.</summary>
+    private bool ShowScored(ValidationField field, double threshold, string key)
+        => !_onlyReview || NeedsReview(field, threshold, key);
+
+    private int HiddenLines => _ed == null ? 0
+        : _ed.Lines.Count(l => !NeedsReview(l.ItemCode, _ed.MinimumItemCodeConfidence, "line" + l.LineIndex));
+
+    /// <summary>Scored fields with no match, or below their threshold, that the user hasn't changed yet. Updates as the user edits.</summary>
+    private int FieldsToReview
+    {
+        get
+        {
+            if (_ed == null) return 0;
+
+            var count = 0;
+            if (NeedsReview(_ed.Customer, _ed.MinimumCardCodeConfidence, "customer")) count++;
+            if (NeedsReview(_ed.BillTo, _ed.MinimumCardCodeConfidence, "billto")) count++;
+            if (NeedsReview(_ed.ShipTo, _ed.MinimumCardCodeConfidence, "shipto")) count++;
+            count += _ed.Lines.Count(l => NeedsReview(l.ItemCode, _ed.MinimumItemCodeConfidence, "line" + l.LineIndex));
+            return count;
+        }
+    }
+
+    // ---- SAP type-ahead lists (up to 10) ----
+
+    private async Task<List<PickOption>> SearchCustomers(string text)
+        => (await Sap.SearchCustomersAsync(text, 0, 10)).Items.Select(ToOption).ToList();
+
+    private async Task<List<PickOption>> SearchItems(string text)
+        => (await Sap.SearchItemsAsync(text, 0, 10)).Items.Select(ToOption).ToList();
+
+    private static PickOption ToOption(BusinessPartnerRef c) => new() { Code = c.CardCode, Text = c.Display, Source = c };
+    private static PickOption ToOption(ItemRef i) => new() { Code = i.ItemCode, Text = i.Display, Source = i };
+
+    private ItemRef? ItemFor(ValidationLine line)
+        => !string.IsNullOrWhiteSpace(line.ItemCode.Value) && _items.TryGetValue(line.ItemCode.Value!, out var item) ? item : null;
+
+    private PickOption? OptionFor(ItemRef? item) => item == null ? null : ToOption(item);
+
+    private static List<string> UoMCodes(ItemRef? item) => item?.UoMs.Select(u => u.UoMCode).ToList() ?? new List<string>();
+
+    // ---- editing: header ----
+
+    private void OnDeliveryChanged(DateTime? value)
+    {
+        _ed!.DeliveryDate = value;
+        _invalid.Remove("delivery");
+    }
+
+    private void OnCurrencyChanged(string value)
+    {
+        _ed!.Currency = value;
+        _invalid.Remove("currency");
+    }
+
+    private void OnAddressChanged(ValidationField field, string key, string? value)
+    {
+        field.Value = value;
+        _user.Add(key);
+    }
+
+    private void OpenCustomerPicker(string typed)
+    {
+        _pickerKind = SapMasterDataPicker.PickerKind.Customer;
+        _pickerSearch = !string.IsNullOrWhiteSpace(typed) ? typed : (_custOption?.Source as BusinessPartnerRef)?.CardName;
+        _pickerReference = null;
+        _pickerLine = null;
+        _pickerVisible = true;
+    }
+
+    private Task OnCustomerPickedFromDialog(BusinessPartnerRef customer)
+    {
+        _pickerVisible = false;
+        return OnCustomerPicked(ToOption(customer));
+    }
+
+    /// <summary>
+    /// Changing the customer resets bill-to to the customer's first bill-to address, sets ship-to only if the customer has
+    /// exactly one, and sets the currency to the customer's currency. The customer may have its own pricing, so the SAP
+    /// price is fetched again for every line.
+    /// </summary>
+    private async Task OnCustomerPicked(PickOption option)
+    {
+        if (_ed == null || option.Source is not BusinessPartnerRef customer) return;
+
+        _custOption = option;
+        _ed.Customer.Value = customer.CardCode;
+        _user.Add("customer");
+        _invalid.Remove("customer");
+
+        try
+        {
+            await LoadCustomerListsAsync(customer.CardCode);
+            _sapDown = false;
+        }
+        catch (DocumentApiException ex) when (ex.IsSapUnavailable)
+        {
+            _sapDown = true;
+            _addresses = new();
+            _currencies = new();
+        }
+
+        _ed.BillTo.Value = _addresses.BillTo.FirstOrDefault()?.AddressID;
+        _ed.ShipTo.Value = _addresses.ShipTo.Count == 1 ? _addresses.ShipTo[0].AddressID : null;
+        _user.Add("billto");
+        _user.Add("shipto");
+
+        _ed.Currency = customer.Currency;
+        _invalid.Remove("currency");
+
+        StateHasChanged();
+        await RefreshPricesAsync(_ed.Lines.Select(l => l.LineIndex));
+    }
+
+    // ---- editing: lines ----
+
+    private void OpenItemPicker(ValidationLine line)
+    {
+        _pickerKind = SapMasterDataPicker.PickerKind.Item;
+        _pickerSearch = null;
+        _pickerReference = $"{line.ItemCode.PdfText} - {line.PdfDescription}";
+        _pickerLine = line.LineIndex + 1;
+        _pickerForLine = line;
+        _pickerVisible = true;
+    }
+
+    private async Task OnItemPickedFromDialog(ItemRef item)
+    {
+        _pickerVisible = false;
+        if (_pickerForLine != null) await OnItemPicked(_pickerForLine, ToOption(item));
+    }
+
+    /// <summary>Changing the item keeps the UoM if the new item has it, otherwise picks the item's first UoM, then re-prices that line.</summary>
+    private async Task OnItemPicked(ValidationLine line, PickOption option)
+    {
+        if (option.Source is not ItemRef item) return;
+
+        var key = "line" + line.LineIndex;
+        _items[item.ItemCode] = item;
+        line.ItemCode.Value = item.ItemCode;
+        _user.Add(key);
+        _invalid.Remove(key);
+
+        if (!item.UoMs.Any(u => u.UoMCode.Equals(line.UoM, StringComparison.OrdinalIgnoreCase)))
+            line.UoM = item.UoMs.FirstOrDefault()?.UoMCode;
+
+        StateHasChanged();
+        await RefreshPricesAsync(new[] { line.LineIndex });
+    }
+
+    private async Task OnUoMChanged(ValidationLine line, string uom)
+    {
+        line.UoM = uom;
+        _user.Add("line" + line.LineIndex);
+        await RefreshPricesAsync(new[] { line.LineIndex });
+    }
+
+    private async Task OnQuantityChanged(ValidationLine line, decimal? quantity)
+    {
+        line.Quantity = quantity;
+        _edited.Add(line.LineIndex);
+        RecalculateTotal(line);
+        await RefreshPricesAsync(new[] { line.LineIndex });
+    }
+
+    private void OnPriceChanged(ValidationLine line, decimal? price)
+    {
+        line.UnitPriceExVAT = price;
+        _edited.Add(line.LineIndex);
+        _calcUnit.Remove(line.LineIndex); // the user has set the price, so it is no longer calculated
+        RecalculateTotal(line);
+    }
+
+    /// <summary>When the user changes a line's Qty or Price the line total is Qty x Price, rounded to 2 decimal places.</summary>
+    private static void RecalculateTotal(ValidationLine line)
+    {
+        if (line.Quantity.HasValue && line.UnitPriceExVAT.HasValue)
+            line.LineTotalExVAT = Math.Round(line.Quantity.Value * line.UnitPriceExVAT.Value, 2);
+    }
+
+    // ---- SAP prices ----
+
+    /// <summary>Prices the given lines in one batched call. A line SAP can't price shows "SAP: unavailable" without failing the others.</summary>
+    private async Task RefreshPricesAsync(IEnumerable<int> lineIndexes)
+    {
+        if (_ed == null) return;
+
+        var cardCode = _ed.Customer.Value;
+        var requests = new List<SapPriceRequest>();
+
+        foreach (var index in lineIndexes)
+        {
+            var line = _ed.Lines.FirstOrDefault(l => l.LineIndex == index);
+            var item = line == null ? null : ItemFor(line);
+            var uom = item?.UoMs.FirstOrDefault(u => u.UoMCode.Equals(line!.UoM, StringComparison.OrdinalIgnoreCase));
+
+            if (line == null || string.IsNullOrWhiteSpace(cardCode) || item == null || uom == null || !(line.Quantity > 0))
+            {
+                _prices.Remove(index);
+                continue;
+            }
+
+            _prices[index] = new PriceInfo(PriceStatus.Loading, null);
+            requests.Add(new SapPriceRequest
+            {
+                LineIndex = index,
+                CardCode = cardCode,
+                ItemCode = item.ItemCode,
+                UoMEntry = uom.UoMEntry,
+                UoMQuantity = line.Quantity!.Value
+            });
+        }
+
+        StateHasChanged();
+        if (requests.Count == 0) return;
+
+        try
+        {
+            foreach (var result in await Sap.GetPricesAsync(requests))
+            {
+                _prices[result.LineIndex] = result.Available
+                    ? new PriceInfo(PriceStatus.Ready, result.NetPrice)
+                    : new PriceInfo(PriceStatus.Unavailable, null);
+            }
+            _sapDown = false;
+        }
+        catch (DocumentApiException ex)
+        {
+            if (ex.IsSapUnavailable) _sapDown = true;
+            foreach (var request in requests) _prices[request.LineIndex] = new PriceInfo(PriceStatus.Unavailable, null);
+        }
+
+        StateHasChanged();
+    }
+
+    private string PriceText(int lineIndex) => !_prices.TryGetValue(lineIndex, out var price) ? "" : price.Status switch
+    {
+        PriceStatus.Loading => "Loading SAP data",
+        PriceStatus.Ready => $"SAP: {price.Net:N2}",
+        PriceStatus.Unavailable => "SAP: unavailable",
+        _ => ""
+    };
+
+    // ---- totals ----
+
+    private decimal LinesNet => _ed?.Lines.Sum(l => l.LineTotalExVAT ?? 0) ?? 0;
+
+    private bool TotalsDiffer => _ed?.ExtractedNet is { } net && Math.Abs(net - LinesNet) > 0.005m;
+
+    private static string Money(decimal? value) => value.HasValue ? value.Value.ToString("N2") : "-";
+
+    private static string Symbol(string? currency) => currency?.ToUpperInvariant() switch
+    {
+        "GBP" => "£",
+        "EUR" => "€",
+        "USD" => "$",
+        null or "" => "",
+        var code => code + " "
+    };
+
+    // ---- approve ----
+
+    /// <summary>
+    /// Approve runs two checks, in this order. 1) Missing or invalid data: a customer, a currency and a delivery date are
+    /// required, and the customer, currency and every item code must be confirmed in SAP; every problem is listed at once and
+    /// nothing is sent. 2) Totals: if the lines net differs from the PDF's net, the user is asked to confirm. The document
+    /// is passed on only when both checks pass.
+    /// </summary>
+    private async Task TryApproveAsync()
+    {
+        if (_ed == null || _busy) return;
+
+        _busy = true;
+        try
+        {
+            var problems = await RunDataChecksAsync();
+            if (problems.Count > 0)
+            {
+                _problems = problems;
+                _checkVisible = true;
+                return;
+            }
+
+            if (_ed.ExtractedNet is { } net && TotalsDiffer)
+            {
+                var symbol = Symbol(_ed.Currency);
+                _totalsMessage = $"The lines total {symbol}{LinesNet:N2} doesn't match the PDF net total {symbol}{net:N2}. Approve anyway?";
+                _totalsVisible = true;
+                return;
+            }
+        }
+        finally
+        {
+            _busy = false;
+        }
+
+        await SendApprovalAsync();
+    }
+
+    private async Task<List<string>> RunDataChecksAsync()
+    {
+        var ed = _ed!;
+        var problems = new List<string>();
+        _invalid.Clear();
+
+        var customer = ed.Customer.Value;
+        if (string.IsNullOrWhiteSpace(customer)) { problems.Add("Customer is required."); _invalid.Add("customer"); }
+        if (string.IsNullOrWhiteSpace(ed.Currency)) { problems.Add("Currency is required."); _invalid.Add("currency"); }
+        if (ed.DeliveryDate is null) { problems.Add("Delivery date is required."); _invalid.Add("delivery"); }
+
+        foreach (var line in ed.Lines.Where(l => string.IsNullOrWhiteSpace(l.ItemCode.Value)))
+        {
+            problems.Add($"Line {line.LineIndex + 1}: no SAP item selected.");
+            _invalid.Add("line" + line.LineIndex);
+        }
+
+        // Confirm in SAP whatever has been chosen, in one call.
+        var itemCodes = ed.Lines.Select(l => l.ItemCode.Value).Where(c => !string.IsNullOrWhiteSpace(c)).Select(c => c!).ToList();
+        if (!string.IsNullOrWhiteSpace(customer) || !string.IsNullOrWhiteSpace(ed.Currency) || itemCodes.Count > 0)
+        {
+            try
+            {
+                var result = await Sap.CheckCodesAsync(new CodeCheckRequest
+                {
+                    CustomerCode = customer,
+                    Currency = ed.Currency,
+                    ItemCodes = itemCodes
+                });
+
+                if (!string.IsNullOrWhiteSpace(customer) && !result.CustomerFound)
+                {
+                    problems.Add($"Customer {customer} was not found in SAP.");
+                    _invalid.Add("customer");
+                }
+                else if (!string.IsNullOrWhiteSpace(customer) && !string.IsNullOrWhiteSpace(ed.Currency) && !result.CurrencyAllowed)
+                {
+                    problems.Add($"Currency {ed.Currency} isn't allowed for customer {customer}.");
+                    _invalid.Add("currency");
+                }
+
+                foreach (var line in ed.Lines.Where(l => !string.IsNullOrWhiteSpace(l.ItemCode.Value)))
+                {
+                    if (!result.ItemsFound.TryGetValue(line.ItemCode.Value!, out var found) || !found)
+                    {
+                        problems.Add($"Line {line.LineIndex + 1}: item {line.ItemCode.Value} was not found in SAP.");
+                        _invalid.Add("line" + line.LineIndex);
+                    }
+                }
+            }
+            catch (DocumentApiException ex) when (ex.IsSapUnavailable)
+            {
+                // Nothing is sent when the codes can't be confirmed. Reject and Cancel still work.
+                _sapDown = true;
+                problems.Add("SAP cannot be reached right now, so the codes can't be confirmed.");
+            }
+        }
+
+        return problems;
+    }
+
+    private async Task ConfirmTotalsAsync()
+    {
+        _totalsVisible = false;
+        await SendApprovalAsync();
+    }
+
+    private async Task SendApprovalAsync()
+    {
+        if (_ed == null || _detail == null) return;
+
+        // Send a copy, shaped as the service expects: a calculated unit price goes back only for a line the user edited,
+        // otherwise the line returns exactly as it was held (UnitPriceExVAT empty).
+        var outgoing = JsonSerializer.Deserialize<ValidationEditorData>(JsonSerializer.Serialize(_ed))!;
+        foreach (var line in outgoing.Lines)
+        {
+            if (_calcUnit.Contains(line.LineIndex) && !_edited.Contains(line.LineIndex))
+                line.UnitPriceExVAT = null;
+        }
+        if (outgoing.DeliveryDate.HasValue)
+            outgoing.DeliveryDate = DateTime.SpecifyKind(outgoing.DeliveryDate.Value.Date, DateTimeKind.Utc);
+
+        _busy = true;
+        try
+        {
+            await Api.ApproveAsync(Row.DocumentId, new ValidationApproval
+            {
+                ValidationTransactionId = _detail.ValidationTransactionId,
+                Editor = outgoing
+            });
+            Notifier.Success($"{Row.FileName} has been approved and is now In Progress");
+        }
+        catch (DocumentApiException ex) when (ex.IsConflict)
+        {
+            Notifier.Warning("This document was already handled by another user");
+        }
+        catch (DocumentApiException ex)
+        {
+            // e.g. the service found required data missing: show its readable message and stay in the editor.
+            Notifier.Error(ex.Message);
+            _busy = false;
+            return;
+        }
+
+        _busy = false;
+        await Counts.RefreshAsync();
+        await Close(true);
+    }
+
+    // ---- reject ----
+
+    private void OpenReject()
+    {
+        _reason = "";
+        _rejectVisible = true;
+    }
+
+    private async Task RejectAsync()
+    {
+        if (_detail == null) return;
+
+        if (string.IsNullOrWhiteSpace(_reason))
+        {
+            Notifier.Warning("A reason is required to reject a document.");
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            // The user name is added by the server from the signed-in user.
+            await Api.RejectAsync(Row.DocumentId, new ValidationRejection
+            {
+                ValidationTransactionId = _detail.ValidationTransactionId,
+                Reason = _reason.Trim()
+            });
+            Notifier.Success($"{Row.FileName} has been marked Abandoned");
+        }
+        catch (DocumentApiException ex) when (ex.IsConflict)
+        {
+            Notifier.Warning("This document was already handled by another user");
+        }
+        catch (DocumentApiException ex)
+        {
+            Notifier.Error(ex.Message);
+            _busy = false;
+            return;
+        }
+
+        _busy = false;
+        _rejectVisible = false;
+        await Counts.RefreshAsync();
+        await Close(true);
+    }
+
+    // ---- leaving ----
+
+    /// <summary>Cancel and Back to list: if anything was changed, ask first. Nothing is ever saved part-way.</summary>
+    private async Task RequestClose()
+    {
+        if (HasChanges) _discardVisible = true;
+        else await Close(false);
+    }
+
+    private bool HasChanges => _ed != null && (_user.Count > 0 || _edited.Count > 0 || JsonSerializer.Serialize(_ed) != _snapshot);
+
+    private Task Close(bool reload) => OnClosed.InvokeAsync(reload);
+}
+
+<style>
+    .editor { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+    .editor-splitter { flex: 1; min-height: 0; height: auto !important; background: #fff; border: 1px solid #C3C9D0; border-radius: 8px; overflow: hidden; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12); }
+    .editor-form { flex: 1; min-height: 0; overflow: auto; padding: 16px 20px; }
+
+    /* Section headings (Header, Lines). */
+    .editor-section-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+    .editor-section-head h2 { font-size: 16px; font-weight: 600; margin: 0; }
+    .only-review { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+
+    /* Header fields: as many columns as fit, each at least 260px wide. */
+    .editor-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px 20px; }
+    .field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+    .field > label { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; }
+    .editor-form .small { font-size: 12px; }
+    .editor-form .k-dropdownlist:not(.k-disabled) { background: #fff; }
+
+    /* Totals strip between the header and the lines. */
+    .totals { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 20px; margin: 20px 0; padding: 10px 14px; background: #F6F1EA; border: 1px solid #E6DFD5; border-radius: 8px; }
+    .totals .warn { color: #d97706; }
+    .totals { transition: border-color 0.2s, box-shadow 0.2s; }
+    .totals.totals-differ { border-color: #F28A1E; box-shadow: 0 0 0 3px rgba(242, 138, 30, 0.35), 0 0 12px rgba(242, 138, 30, 0.45); }
+    .totals .ok { color: #2e7d32; }
+
+    /* Lines: the table keeps a minimum width and scrolls sideways rather than squashing the columns. */
+    .editor-lines { width: 100%; min-width: 820px; border-collapse: collapse; margin-bottom: 8px; }
+    .editor-lines th { text-align: left; font-size: 12px; font-weight: 600; color: #757575; padding: 8px; border-bottom: 2px solid #E6DFD5; white-space: nowrap; }
+    .editor-lines td { padding: 10px 8px; vertical-align: top; border-bottom: 1px solid #E6DFD5; }
+    .editor-lines td .small { display: block; margin-top: 2px; }
+    .editor-lines .col-item { min-width: 210px; }
+    .editor-lines .num { text-align: right; white-space: nowrap; font-weight: 600; }
+
+    .sap-down { margin-bottom: 12px; padding: 8px 12px; background: #fff4e5; border: 1px solid #f0c27b; border-radius: 6px; }
+    .err-text { color: #c62828; }
+    .invalid-field { outline: 2px solid #c62828; border-radius: 4px; }
+    /* The file name at the top of the editor: small, so it doesn't dominate the buttons beside it. */
+    .editor-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .editor-head h1 { font-size: 15px; font-weight: 600; margin: 0; }
+</style>

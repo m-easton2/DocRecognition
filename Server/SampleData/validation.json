@@ -1,0 +1,56 @@
+{
+  "ValidationTransactionId": 184240,
+  "Editor": {
+    "MinimumCardCodeConfidence": 80,
+    "MinimumItemCodeConfidence": 80,
+    "Customer": { "Value": "C20000", "Score": 64, "PdfText": "Northwind Joinery Ltd" },
+    "BillTo": { "Value": "BILL", "Score": 91, "PdfText": "14 Mill Lane, Leeds LS2 7HQ" },
+    "ShipTo": { "Value": "WORKSHOP", "Score": 58, "PdfText": "Unit 2, Kirkstall Road, Leeds LS4 2AZ" },
+    "Currency": "GBP",
+    "CustomerReference": "10440",
+    "DeliveryDate": "2026-11-17T00:00:00Z",
+    "ContactEmail": "accounts@northwind-joinery.example",
+    "ContactPhone": "0113 000222",
+    "ExtractedNet": 1044.00,
+    "ExtractedVat": 208.80,
+    "ExtractedTotal": 1252.80,
+    "Lines": [
+      {
+        "LineIndex": 0,
+        "ItemCode": { "Value": "HNG-075-SS", "Score": 64, "PdfText": "NW-4471" },
+        "PdfDescription": "Stainless hinge 75mm",
+        "UoM": "EA",
+        "Quantity": 200,
+        "UnitPriceExVAT": 1.85,
+        "LineTotalExVAT": 370.00
+      },
+      {
+        "LineIndex": 1,
+        "ItemCode": { "Value": "HDL-BR-128", "Score": 96, "PdfText": "NW-2093" },
+        "PdfDescription": "Cabinet handle, brushed",
+        "UoM": "EA",
+        "Quantity": 120,
+        "UnitPriceExVAT": 2.40,
+        "LineTotalExVAT": 288.00
+      },
+      {
+        "LineIndex": 2,
+        "ItemCode": { "Value": "RUN-450-SC", "Score": 52, "PdfText": "NW-8810" },
+        "PdfDescription": "Soft-close runner 450mm (pair)",
+        "UoM": "PAIR",
+        "Quantity": 40,
+        "UnitPriceExVAT": 6.95,
+        "LineTotalExVAT": 278.00
+      },
+      {
+        "LineIndex": 3,
+        "ItemCode": { "Value": "SCR-430-B200", "Score": 100, "PdfText": "NW-1102" },
+        "PdfDescription": "Wood screws 4x30 (box 200)",
+        "UoM": "BOX",
+        "Quantity": 15,
+        "UnitPriceExVAT": 7.20,
+        "LineTotalExVAT": 108.00
+      }
+    ]
+  }
+}

@@ -1,0 +1,74 @@
+@page "/complete"
+@inherits DocumentListPageBase<CompleteRow>
+
+<PageTitle>Complete</PageTitle>
+
+@* Documents whose sales order is in SAP (and whose file is attached, if that is enabled). The date range filters on when
+   the final step was processed. SAP doc number is blank when acknowledgements are off for the channel. *@
+
+<div class="page-head">
+    <h1>Complete</h1>
+    <span class="sub">The sales order is in SAP</span>
+</div>
+
+<TelerikSplitter Class="page-splitter">
+    <SplitterPanes>
+        <SplitterPane Min="420px" Collapsible="false">
+            <TelerikLoaderContainer Visible="@IsLoading" />
+            <TelerikGrid @ref="GridRef" TItem="CompleteRow" OnRead="OnReadAsync" Pageable="true" PageSize="@PageSize"
+                         Sortable="true" SelectionMode="GridSelectionMode.Single"
+                         SelectedItems="@SelectedItems" SelectedItemsChanged="@((IEnumerable<CompleteRow> v) => OnSelectedItemsChanged(v))"
+                         Class="list-grid">
+                <GridToolBarTemplate>
+                    <ListToolbar @bind-SearchText="SearchText" OnSearch="ApplySearchAsync" OnRefresh="Reload">
+                        <TelerikDateRangePicker StartValue="@From" EndValue="@To" Format="dd/MM/yyyy"
+                                                StartValueChanged="@((DateTime? v) => OnFromChanged(v))"
+                                                EndValueChanged="@((DateTime? v) => OnToChanged(v))" />
+                    </ListToolbar>
+                </GridToolBarTemplate>
+                <GridColumns>
+                    <GridColumn Field="@nameof(CompleteRow.FileName)" Title="File name" />
+                    <GridColumn Field="@nameof(CompleteRow.SapDocNum)" Title="SAP document" Width="150px">
+                        <Template>
+                            @{ var row = (CompleteRow)context; }
+                            @(row.SapDocNum?.ToString() ?? "")@(row.IsDraft ? " (Draft)" : "")
+                        </Template>
+                    </GridColumn>
+                    <GridColumn Field="@nameof(CompleteRow.CustomerCode)" Title="Customer" Width="120px" />
+                    <GridColumn Field="@nameof(CompleteRow.UploadedAtUTC)" Title="Uploaded" Width="170px">
+                        <Template>@Time.Format(((CompleteRow)context).UploadedAtUTC)</Template>
+                    </GridColumn>
+                    <GridColumn Field="@nameof(CompleteRow.CompletedAtUTC)" Title="Completed at" Width="170px">
+                        <Template>@Time.Format(((CompleteRow)context).CompletedAtUTC)</Template>
+                    </GridColumn>
+                </GridColumns>
+            </TelerikGrid>
+        </SplitterPane>
+        <SplitterPane Size="50%" Min="320px" Collapsible="true" Collapsed="@(Selected == null)">
+            @if (Selected != null)
+            {
+                <DocumentDetailPanel DocumentId="@Selected.DocumentId" FileName="@Selected.FileName" />
+            }
+        </SplitterPane>
+    </SplitterPanes>
+</TelerikSplitter>
+
+@code {
+    protected override string Screen => "complete";
+    protected override int? DefaultLastDays => 30;
+    protected override string DocumentIdOf(CompleteRow row) => row.DocumentId;
+    protected override string FileNameOf(CompleteRow row) => row.FileName;
+
+    private void OnFromChanged(DateTime? value)
+    {
+        From = value;
+        Reload();
+    }
+
+    // The picked end date is inclusive, so the range runs to the end of that day.
+    private void OnToChanged(DateTime? value)
+    {
+        To = value?.Date.AddDays(1).AddTicks(-1);
+        Reload();
+    }
+}

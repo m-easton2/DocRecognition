@@ -1,0 +1,89 @@
+{
+  "profiles": {
+    "https": {
+      "commandName": "Project",
+      "launchBrowser": true,
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development",
+        "CLOUD_HOST": "<REDACTED: internal cloud host name>",
+        "VENDOR_TAG": "<REDACTED: vendor tag>",
+        "CLIENT_TAG": "<REDACTED: client tag>",
+        "DATABASE_TAG": "<REDACTED: database tag>",
+        "APP_ID": "<REDACTED: application id>",
+        "OIDC_AUTHORITY": "<REDACTED: URL of the cloud sign-in (OpenID Connect) server>",
+        "OIDC_AUTHORITY_DISABLE_CERT_VALIDATION": "YES",
+        "STRATUS_APP_LOGIN_ENDPOINT": "/account/login",
+        "STRATUS_APP_LOGOUT_ENDPOINT": "/account/QueryLogoutClientTier",
+        "USE_EXTERNAL_AUTH": "true",
+        "CONNECTED_RESOURCE_API_URL": "<REDACTED: URL of the connected resource API>",
+        "CONNECTED_RESOURCE_API_KEY": "<REDACTED: API key for the connected resource API>",
+        "SETTINGS_API": "<REDACTED: URL of the settings API>",
+        "SETTINGS_API_DISABLE_CERT_VALIDATION": "YES",
+        "SETTINGS_API_KEY": "<REDACTED: API key for the settings API>",
+        "LICENSE_API": "<REDACTED: URL of the licence API>",
+        "LICENSE_API_DISABLE_CERT_VALIDATION": "YES",
+        "TASK_AND_EVENT_API_URL": "<REDACTED: URL of the task and event API>",
+        "TASK_AND_EVENT_API_KEY": "<REDACTED: API key for the task and event API>",
+        "FuncLibAPI": "<REDACTED: URL of the data query (RPC) endpoint>",
+        "MISSING_CREDENTIAL_SERVICE_URL": "https://localhost:10003/",
+        "MISSING_CREDENTIAL_SERVICE_KEY": "<REDACTED: local development key>"
+      },
+      "dotnetRunMessages": true,
+      "applicationUrl": "https://localhost:7148;http://localhost:5256"
+    },
+    "Cloud-hosted": {
+      "commandName": "Project",
+      "launchBrowser": true,
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development",
+        "CLOUD_HOST": "<REDACTED: internal cloud host name>",
+        "VENDOR_TAG": "<REDACTED: vendor tag>",
+        "CLIENT_TAG": "<REDACTED: client tag>",
+        "DATABASE_TAG": "<REDACTED: database tag>",
+        "APP_ID": "<REDACTED: application id>",
+        "OIDC_AUTHORITY": "<REDACTED: URL of the cloud sign-in (OpenID Connect) server>",
+        "OIDC_AUTHORITY_DISABLE_CERT_VALIDATION": "YES",
+        "FuncLibAPI": "<REDACTED: URL of the data query (RPC) endpoint>",
+        "SASMANAGER_API": "<REDACTED: URL of the SAS manager API>",
+        "CONNECTED_RESOURCE_API_URL": "<REDACTED: URL of the connected resource API>",
+        "CONNECTED_RESOURCE_API_KEY": "<REDACTED: API key for the connected resource API>",
+        "USE_EXTERNAL_AUTH": "true",
+        "VENDOR_TIER_APP": "false",
+        "BROWSER_LICENSE_API": "<REDACTED: URL of the licence API>",
+        "SETTINGS_API": "<REDACTED: URL of the settings API>",
+        "SETTINGS_API_DISABLE_CERT_VALIDATION": "YES",
+        "SETTINGS_API_KEY": "<REDACTED: API key for the settings API>",
+        "STRATUS_APP_LOGOUT_ENDPOINT": "/ui/account/logout",
+        "STRATUS_APP_LOGIN_ENDPOINT": "/account/login",
+        "MISSING_CREDENTIAL_SERVICE_URL": "https://localhost:10003/mc",
+        "MISSING_CREDENTIAL_SERVICE_KEY": "<REDACTED: local development key>",
+        "LICENSE_API": "<REDACTED: URL of the licence API>",
+        "RABBIT_HOST": "<REDACTED: message queue host name>",
+        "RABBIT_LANRESPONSE_EXCHANGE": "<REDACTED: message queue exchange name>",
+        "STREAM_VERSION": "2",
+        "CLUSTERINFO_API": "<REDACTED: URL of the cluster info API>"
+      },
+      "applicationUrl": "https://localhost:8054"
+    },
+    "Container (Dockerfile)": {
+      "commandName": "Docker",
+      "launchBrowser": true,
+      "launchUrl": "{Scheme}://{ServiceHost}:{ServicePort}",
+      "environmentVariables": {
+        "ASPNETCORE_HTTPS_PORTS": "8081",
+        "ASPNETCORE_HTTP_PORTS": "8080"
+      },
+      "publishAllPorts": true,
+      "useSSL": true
+    }
+  },
+  "$schema": "http://json.schemastore.org/launchsettings.json",
+  "iisSettings": {
+    "windowsAuthentication": false,
+    "anonymousAuthentication": true,
+    "iisExpress": {
+      "applicationUrl": "http://localhost:36935",
+      "sslPort": 44358
+    }
+  }
+}

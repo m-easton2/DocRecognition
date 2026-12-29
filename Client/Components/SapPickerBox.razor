@@ -1,0 +1,101 @@
+@using Telerik.DataSource
+@inject Notifier Notifier
+
+@* A SAP type-ahead box: a ComboBox with server-side filtering plus a search button that opens the picker dialog.
+
+   The user can type a code or part of the name. After 2 characters and a 300 ms pause a dropdown lists up to 10 matches,
+   shown as "code - name". Picking one selects it. Free text is never kept: leaving the box without picking returns to
+   the previous choice. The search button opens the picker dialog for browsing everything. *@
+
+<div class="picker-box @(Invalid ? "invalid-field" : "")">
+    <TelerikComboBox @ref="_combo" TItem="PickOption" TValue="string" OnRead="ReadAsync" Value="@Value" ValueChanged="@OnValueChanged"
+                     ValueField="@nameof(PickOption.Code)" TextField="@(CodeOnly ? nameof(PickOption.Code) : nameof(PickOption.Text))"
+                     Filterable="true" FilterOperator="StringFilterOperator.Contains" DebounceDelay="300"
+                     Enabled="@Enabled" Placeholder="@Placeholder" ShowClearButton="false" Width="100%">
+        @* The dropdown always lists "code - name", even when the box itself shows just the code. *@
+        <ItemTemplate>@context.Text</ItemTemplate>
+    </TelerikComboBox>
+    <TelerikButton Icon="SvgIcon.Search" FillMode="@ThemeConstants.Button.FillMode.Flat" Title="Search SAP"
+                   ButtonType="ButtonType.Button" Enabled="@Enabled" OnClick="@(() => OnSearchClick.InvokeAsync(_typed))" />
+</div>
+
+@code {
+    /// <summary>The chosen SAP code.</summary>
+    [Parameter] public string? Value { get; set; }
+
+    /// <summary>The chosen option, so the box can show it before the user has typed anything.</summary>
+    [Parameter] public PickOption? Selected { get; set; }
+
+    /// <summary>Looks up matches for the typed text (the caller asks the server for up to 10).</summary>
+    [Parameter, EditorRequired] public Func<string, Task<List<PickOption>>> Search { get; set; } = default!;
+
+    [Parameter] public EventCallback<PickOption> OnPicked { get; set; }
+    [Parameter] public EventCallback<string> OnSearchClick { get; set; }
+    [Parameter] public bool Invalid { get; set; }
+    [Parameter] public bool Enabled { get; set; } = true;
+    [Parameter] public string Placeholder { get; set; } = "Type to search SAP";
+
+    /// <summary>Show just the code in the box (used where the description is already shown next to it).</summary>
+    [Parameter] public bool CodeOnly { get; set; }
+
+    private TelerikComboBox<PickOption, string>? _combo;
+    private string? _renderedCode;
+    private List<PickOption> _lastResults = new();
+    private string _typed = "";
+
+    // The combo box only shows text for an item that is in its data. When the chosen option arrives or changes (the SAP
+    // record loads after the editor opens, or the user picks another), re-read so the current choice is in the list.
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (Selected?.Code != _renderedCode)
+        {
+            _renderedCode = Selected?.Code;
+            _combo?.Rebind();
+        }
+    }
+
+    private async Task ReadAsync(ComboBoxReadEventArgs args)
+    {
+        var text = (args.Request.Filters.FirstOrDefault() as FilterDescriptor)?.Value as string ?? "";
+        _typed = text.Trim();
+
+        if (text.Trim().Length >= 2)
+        {
+            try
+            {
+                _lastResults = await Search(text.Trim());
+            }
+            catch (DocumentApiException ex)
+            {
+                Notifier.Error(ex.IsSapUnavailable ? "SAP cannot be reached right now" : ex.Message);
+                _lastResults = new();
+            }
+        }
+        else
+        {
+            // Nothing typed yet: offer the current choice, so it shows.
+            _lastResults = Selected != null ? new List<PickOption> { Selected } : new();
+        }
+
+        args.Data = _lastResults;
+        args.Total = _lastResults.Count;
+    }
+
+    private async Task OnValueChanged(string? code)
+    {
+        // Free text is never kept, and the box can't be cleared: only a pick from the list changes the value.
+        var option = code == null ? null : _lastResults.FirstOrDefault(o => o.Code == code);
+        if (option != null && option.Code != Value)
+        {
+            _typed = "";
+            await OnPicked.InvokeAsync(option);
+        }
+    }
+}
+
+<style>
+    /* The search button sits inside the box, just left of the dropdown arrow. */
+    .picker-box { position: relative; }
+    .picker-box > .k-button { position: absolute; top: 50%; right: 34px; transform: translateY(-50%); z-index: 1; }
+    .picker-box .k-input-inner { padding-right: 40px; }
+</style>

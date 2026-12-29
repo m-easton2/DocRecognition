@@ -1,0 +1,132 @@
+@page "/abandoned"
+@inherits DocumentListPageBase<AbandonedRow>
+
+<PageTitle>Abandoned</PageTitle>
+
+@* Documents a user rejected. Reopen sends one back to Requires Validation with the data it had before it was rejected;
+   the rejection stays in the document's history. The date range filters on when it was abandoned. *@
+
+<div class="page-head">
+    <h1>Abandoned</h1>
+    <span class="sub">Rejected by a user</span>
+</div>
+
+<TelerikSplitter Class="page-splitter">
+    <SplitterPanes>
+        <SplitterPane Min="420px" Collapsible="false">
+            <TelerikLoaderContainer Visible="@IsLoading" />
+            <TelerikGrid @ref="GridRef" TItem="AbandonedRow" OnRead="OnReadAsync" Pageable="true" PageSize="@PageSize"
+                         Sortable="true" SelectionMode="GridSelectionMode.Single"
+                         SelectedItems="@SelectedItems" SelectedItemsChanged="@((IEnumerable<AbandonedRow> v) => OnSelectedItemsChanged(v))"
+                         Class="list-grid">
+                <GridToolBarTemplate>
+                    <ListToolbar @bind-SearchText="SearchText" OnSearch="ApplySearchAsync" OnRefresh="Reload">
+                        <TelerikDateRangePicker StartValue="@From" EndValue="@To"
+                                                StartValueChanged="@((DateTime? v) => OnFromChanged(v))"
+                                                EndValueChanged="@((DateTime? v) => OnToChanged(v))" />
+                    </ListToolbar>
+                </GridToolBarTemplate>
+                <GridColumns>
+                    <GridColumn Field="@nameof(AbandonedRow.FileName)" Title="File name" />
+                    <GridColumn Field="@nameof(AbandonedRow.AbandonedBy)" Title="Abandoned by" Width="130px" />
+                    <GridColumn Field="@nameof(AbandonedRow.Reason)" Title="Reason" Sortable="false">
+                        <Template><span title="@(((AbandonedRow)context).Reason)">@(((AbandonedRow)context).Reason)</span></Template>
+                    </GridColumn>
+                    <GridColumn Field="@nameof(AbandonedRow.UploadedAtUTC)" Title="Uploaded" Width="170px">
+                        <Template>@Time.Format(((AbandonedRow)context).UploadedAtUTC)</Template>
+                    </GridColumn>
+                    <GridColumn Field="@nameof(AbandonedRow.AbandonedAtUTC)" Title="Abandoned at" Width="170px">
+                        <Template>@Time.Format(((AbandonedRow)context).AbandonedAtUTC)</Template>
+                    </GridColumn>
+                    <GridColumn Title="" Width="110px" Sortable="false">
+                        <Template>
+                            @{ var row = (AbandonedRow)context; }
+                            <TelerikButton Icon="SvgIcon.Undo" OnClick="@(() => AskReopen(row))">Reopen</TelerikButton>
+                        </Template>
+                    </GridColumn>
+                </GridColumns>
+            </TelerikGrid>
+        </SplitterPane>
+        <SplitterPane Size="50%" Min="320px" Collapsible="true" Collapsed="@(Selected == null)">
+            @if (Selected != null)
+            {
+                <DocumentDetailPanel DocumentId="@Selected.DocumentId" FileName="@Selected.FileName" />
+            }
+        </SplitterPane>
+    </SplitterPanes>
+</TelerikSplitter>
+
+<TelerikDialog @bind-Visible="_confirmVisible" Title="Reopen document" Width="440px">
+    <DialogContent>
+        @if (_reopening != null)
+        {
+            <p>Reopen <strong>@_reopening.FileName</strong>?</p>
+            <p>It was rejected with the reason: <em>@_reopening.Reason</em></p>
+            <p>It will go back to <strong>Requires Validation</strong> with the data it had before it was rejected.</p>
+        }
+    </DialogContent>
+    <DialogButtons>
+        <TelerikButton ThemeColor="@ThemeConstants.Button.ThemeColor.Primary" OnClick="ConfirmReopen" Enabled="@(!_busy)">Reopen</TelerikButton>
+        <TelerikButton OnClick="@(() => _confirmVisible = false)">Cancel</TelerikButton>
+    </DialogButtons>
+</TelerikDialog>
+
+@code {
+    protected override string Screen => "abandoned";
+    protected override int? DefaultLastDays => 30;
+    protected override string DocumentIdOf(AbandonedRow row) => row.DocumentId;
+    protected override string FileNameOf(AbandonedRow row) => row.FileName;
+
+    private bool _confirmVisible;
+    private bool _busy;
+    private AbandonedRow? _reopening;
+
+    private void OnFromChanged(DateTime? value)
+    {
+        From = value;
+        Reload();
+    }
+
+    // The picked end date is inclusive, so the range runs to the end of that day.
+    private void OnToChanged(DateTime? value)
+    {
+        To = value?.Date.AddDays(1).AddTicks(-1);
+        Reload();
+    }
+
+    private void AskReopen(AbandonedRow row)
+    {
+        _reopening = row;
+        _confirmVisible = true;
+    }
+
+    private async Task ConfirmReopen()
+    {
+        if (_reopening == null) return;
+
+        _busy = true;
+        var row = _reopening;
+        try
+        {
+            await Api.ReopenAsync(row.DocumentId);
+            Notifier.Success($"{row.FileName} has been reopened and is back in Requires Validation");
+        }
+        catch (DocumentApiException ex) when (ex.IsConflict)
+        {
+            Notifier.Warning("This document was already handled by another user");
+        }
+        catch (DocumentApiException ex)
+        {
+            Notifier.Error(ex.Message);
+            _busy = false;
+            return;
+        }
+
+        _busy = false;
+        _confirmVisible = false;
+        _reopening = null;
+
+        Reload();
+        await Counts.RefreshAsync();
+    }
+}

@@ -1,0 +1,22 @@
+@* A match score (0 to 100) shown as a coloured chip: green at or above its threshold, amber below it, red when there is no
+   match. A field the user has changed shows a blue "User" chip instead. *@
+
+<TelerikChip Text="@Text" ThemeColor="@Color" Size="@ThemeConstants.Chip.Size.Small" />
+
+@code {
+    [Parameter] public double? Score { get; set; }
+    [Parameter] public double Threshold { get; set; }
+
+    /// <summary>The user changed this field, so the score no longer applies.</summary>
+    [Parameter] public bool User { get; set; }
+
+    private string Text => User ? "User" : Score is null ? "No match" : Score.Value.ToString("0");
+
+    private string Color => User
+        ? ThemeConstants.Chip.ThemeColor.Info
+        : Score is null
+            ? ThemeConstants.Chip.ThemeColor.Error
+            : Score.Value >= Threshold
+                ? ThemeConstants.Chip.ThemeColor.Success
+                : ThemeConstants.Chip.ThemeColor.Warning;
+}

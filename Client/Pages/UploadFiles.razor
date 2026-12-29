@@ -1,0 +1,315 @@
+@page "/"
+@page "/upload"
+@inject DocumentApiClient Api
+@inject CountsState Counts
+@inject Notifier Notifier
+
+<PageTitle>Upload Files</PageTitle>
+
+@* The user picks one or more files, reviews them in a grid and clicks Upload. Each file becomes a new document, which
+   then appears under In Progress. Files are sent one request per file (at most MaxParallelUploads at a time) through the
+   app's server, so the browser never talks to WebSync. *@
+
+<div class="page-head">
+    <h1>Upload Files</h1>
+    <span class="sub">Choose purchase order files to send for recognition</span>
+</div>
+
+
+<TelerikSplitter Class="page-splitter">
+    <SplitterPanes>
+        <SplitterPane Min="420px" Collapsible="false">
+            <div class="upload-pane">
+                <div class="upload-drop">
+                    <TelerikFileSelect Multiple="true" OnSelect="OnSelectAsync" AllowedExtensions="@_config.AllowedFileExtensions" MaxFileSize="@((int)Math.Min(_config.MaxUploadFileSizeBytes, int.MaxValue))"  />
+                </div>
+
+                <TelerikGrid @ref="_grid" Data="@_items" TItem="UploadItem" Pageable="false" Sortable="false"
+                             SelectionMode="GridSelectionMode.Single"
+                             SelectedItems="@_selectedItems" SelectedItemsChanged="@((IEnumerable<UploadItem> v) => OnSelectedChanged(v))"
+                             Class="list-grid">
+                    <GridColumns>
+                        <GridColumn Field="@nameof(UploadItem.Name)" Title="File name" />
+                        <GridColumn Field="@nameof(UploadItem.Size)" Title="Size" Width="100px">
+                            <Template>@FormatSize(((UploadItem)context).Size)</Template>
+                        </GridColumn>
+                        <GridColumn Field="@nameof(UploadItem.Status)" Title="Status" Width="120px">
+                            <Template>
+                                @{ var item = (UploadItem)context; }
+                                <TelerikChip Text="@item.Status.ToString()" ThemeColor="@StatusColor(item.Status)" />
+                            </Template>
+                        </GridColumn>
+                        @* Hidden until a row has failed. *@
+                        <GridColumn Field="@nameof(UploadItem.Error)" Title="Error" Visible="@HasFailed">
+                            <Template><span class="err-text" title="@(((UploadItem)context).Error)">@(((UploadItem)context).Error)</span></Template>
+                        </GridColumn>
+                        <GridColumn Title="" Width="110px">
+                            <Template>
+                                @{ var item = (UploadItem)context; }
+                                <TelerikButton Icon="SvgIcon.X" FillMode="@ThemeConstants.Button.FillMode.Flat" Title="Remove"
+                                               Enabled="@(item.Status != UploadStatus.Uploading)" OnClick="@(() => Remove(item))" />
+                            </Template>
+                        </GridColumn>
+                        <GridColumn Title="" Width="100px" Visible="@HasFailed">
+                            <Template>
+                                @{ var item = (UploadItem)context; }
+                                @if (item.Status == UploadStatus.Failed)
+                                {
+                                    <TelerikButton Icon="SvgIcon.ArrowRotateCw" OnClick="@(() => RetryAsync(item))">Retry</TelerikButton>
+                                }
+                            </Template>
+                        </GridColumn>
+                    </GridColumns>
+                </TelerikGrid>
+
+                <div class="upload-actions">
+                    <span class="k-spacer"></span>
+                    <TelerikButton Enabled="@(_items.Count > 0 && !_uploading)" OnClick="Clear">Clear</TelerikButton>
+                    <TelerikButton Class="uploadColour" Icon="SvgIcon.Upload"
+                                   Enabled="@(HasReady && !_uploading)" OnClick="UploadAllAsync">@UploadLabel</TelerikButton>
+                </div>
+            </div>
+        </SplitterPane>
+        <SplitterPane Size="65%" Min="500px" Collapsible="true" Collapsed="@(_selected == null)">
+            @if (_selected != null)
+            {
+                @* Previews the local file before it is uploaded (same viewer as the other screens). *@
+                <div class="detail-panel">
+                    <div class="detail-title">@_selected.Name</div>
+                    <DocumentViewer LocalBytes="@_selected.Data" LocalContentType="@_selected.ContentType" />
+                </div>
+            }
+        </SplitterPane>
+    </SplitterPanes>
+</TelerikSplitter>
+
+@code {
+    public enum UploadStatus { Ready, Uploading, Failed }
+
+    public class UploadItem
+    {
+        public string Name { get; set; } = "";
+        public long Size { get; set; }
+        public byte[] Data { get; set; } = Array.Empty<byte>();
+        public string ContentType { get; set; } = "application/octet-stream";
+        public UploadStatus Status { get; set; } = UploadStatus.Ready;
+        public string? Error { get; set; }
+    }
+
+    private DocumentRecognitionUiConfig _config = new();
+    private List<UploadItem> _items = new();
+    private TelerikGrid<UploadItem>? _grid;
+    private IEnumerable<UploadItem> _selectedItems = Array.Empty<UploadItem>();
+    private UploadItem? _selected;
+    private bool _uploading;
+
+    private bool HasReady => _items.Any(i => i.Status == UploadStatus.Ready);
+
+    private bool HasFailed => _items.Any(i => i.Status == UploadStatus.Failed);
+
+    private string UploadLabel
+    {
+        get
+        {
+            var ready = _items.Count(i => i.Status == UploadStatus.Ready);
+            return ready > 1 ? $"Upload {ready} files" : "Upload";
+        }
+    }
+
+    private string LimitText =>
+        $"{string.Join(", ", _config.AllowedFileExtensions)} files only, up to {FormatSize(_config.MaxUploadFileSizeBytes)} each";
+
+    protected override async Task OnInitializedAsync()
+    {
+        try { _config = await Api.GetConfigAsync(); }
+        catch (DocumentApiException ex) { Notifier.Error($"Upload settings could not be loaded, using defaults: {ex.Message}"); }
+    }
+
+    // ---- choosing files ----
+
+    private async Task OnSelectAsync(FileSelectEventArgs args)
+    {
+        foreach (var file in args.Files)
+        {
+            var extension = (file.Extension ?? Path.GetExtension(file.Name)).ToLowerInvariant();
+
+            // Wrong extension or over the size limit: rejected here with the reason, so it never enters the grid.
+            if (!_config.AllowedFileExtensions.Contains(extension, StringComparer.OrdinalIgnoreCase))
+            {
+                Notifier.Warning($"{file.Name}: {extension} files are not accepted (allowed: {string.Join(", ", _config.AllowedFileExtensions)})");
+                continue;
+            }
+            if (file.Size > _config.MaxUploadFileSizeBytes)
+            {
+                Notifier.Warning($"{file.Name}: larger than the {FormatSize(_config.MaxUploadFileSizeBytes)} limit");
+                continue;
+            }
+
+            // The same file (name and size) already in the grid is ignored.
+            if (_items.Any(i => i.Name == file.Name && i.Size == file.Size))
+            {
+                Notifier.Warning($"{file.Name} is already selected");
+                continue;
+            }
+
+            using var memory = new MemoryStream();
+            await file.Stream.CopyToAsync(memory);
+
+            _items.Add(new UploadItem
+            {
+                Name = file.Name,
+                Size = file.Size,
+                Data = memory.ToArray(),
+                ContentType = ContentTypeFor(extension)
+            });
+        }
+
+        Refresh();
+    }
+
+    // ---- uploading ----
+
+    private async Task UploadAllAsync()
+    {
+        var batch = _items.Where(i => i.Status == UploadStatus.Ready).ToList();
+        if (batch.Count == 0) return;
+
+        _uploading = true;
+        try
+        {
+            var uploaded = await UploadBatchAsync(batch);
+            if (uploaded > 0)
+                Notifier.Success(uploaded == 1 ? "1 file uploaded" : $"{uploaded} files uploaded");
+        }
+        finally
+        {
+            _uploading = false;
+            await Counts.RefreshAsync();
+        }
+    }
+
+    private async Task RetryAsync(UploadItem item)
+    {
+        _uploading = true;
+        try
+        {
+            var uploaded = await UploadBatchAsync(new List<UploadItem> { item });
+            if (uploaded > 0) Notifier.Success("1 file uploaded");
+        }
+        finally
+        {
+            _uploading = false;
+            await Counts.RefreshAsync();
+        }
+    }
+
+    /// <summary>
+    /// Sends each file in its own request, at most MaxParallelUploads at a time. With the default of 3 and ten files,
+    /// three upload at once and, as each finishes, the next starts. Returns how many succeeded.
+    /// </summary>
+    private async Task<int> UploadBatchAsync(List<UploadItem> batch)
+    {
+        using var gate = new SemaphoreSlim(Math.Max(1, _config.MaxParallelUploads));
+        var succeeded = 0;
+
+        await Task.WhenAll(batch.Select(async item =>
+        {
+            await gate.WaitAsync();
+            try
+            {
+                item.Status = UploadStatus.Uploading;
+                item.Error = null;
+                await InvokeAsync(Refresh);
+
+                await Api.UploadAsync(item.Data, item.Name, item.ContentType);
+
+                // Uploaded: the row goes, and the document appears under In Progress.
+                Interlocked.Increment(ref succeeded);
+                _items.Remove(item);
+                if (ReferenceEquals(_selected, item)) ClearSelection();
+            }
+            catch (DocumentApiException ex)
+            {
+                // A failed upload stays in the grid with the service's error text, so the user can retry it.
+                item.Status = UploadStatus.Failed;
+                item.Error = ex.Message;
+            }
+            finally
+            {
+                gate.Release();
+                await InvokeAsync(Refresh);
+            }
+        }));
+
+        return succeeded;
+    }
+
+    // ---- grid helpers ----
+
+    private void Remove(UploadItem item)
+    {
+        _items.Remove(item);
+        if (ReferenceEquals(_selected, item)) ClearSelection();
+        Refresh();
+    }
+
+    private void Clear()
+    {
+        _items.Clear();
+        ClearSelection();
+        Refresh();
+    }
+
+    private void OnSelectedChanged(IEnumerable<UploadItem> items)
+    {
+        _selectedItems = items;
+        _selected = items.FirstOrDefault();
+    }
+
+    private void ClearSelection()
+    {
+        _selectedItems = Array.Empty<UploadItem>();
+        _selected = null;
+    }
+
+    private void Refresh()
+    {
+        // The grid is bound to a list that changes in place, so give it a fresh list to redraw from.
+        _items = new List<UploadItem>(_items);
+        StateHasChanged();
+    }
+
+    private static string StatusColor(UploadStatus status) => status switch
+    {
+        UploadStatus.Failed => ThemeConstants.Chip.ThemeColor.Error,
+        UploadStatus.Uploading => ThemeConstants.Chip.ThemeColor.Info,
+        _ => ThemeConstants.Chip.ThemeColor.Success
+    };
+
+    private static string FormatSize(long bytes)
+        => bytes >= 1024 * 1024 ? $"{bytes / 1024d / 1024d:0.#} MB" : $"{Math.Max(1, bytes / 1024d):0} KB";
+
+    private static string ContentTypeFor(string extension) => extension switch
+    {
+        ".pdf" => "application/pdf",
+        ".png" => "image/png",
+        ".jpg" or ".jpeg" => "image/jpeg",
+        ".tif" or ".tiff" => "image/tiff",
+        _ => "application/octet-stream"
+    };
+}
+
+<style>
+    /* Left pane: drop area, grid and buttons stacked in one block. The PDF preview is the other pane. */
+    .upload-pane { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; padding: 12px; }
+    .upload-drop { flex: 0 0 auto; display: flex; flex-direction: column; gap: 8px; }
+    .upload-drop .k-dropzone { width: 100%; }
+    /* The chosen files are shown in the grid below, so hide the file select's own copy of the list. */
+    .upload-drop .k-upload-files { display: none; }
+    .upload-zone { min-height: 110px; }
+    .upload-actions { display: flex; align-items: center; gap: 8px; }
+
+    .uploadColour {
+        background-color: #F28A1E
+    }
+</style>
